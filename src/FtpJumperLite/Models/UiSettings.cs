@@ -39,6 +39,10 @@ namespace FtpJumperLite.Models
         [JsonProperty("palette")]
         public PaletteOverrides? Palette { get; set; }
 
+        /// <summary>启动时的窗口位置/尺寸（可整段省略 = 主屏居中）。</summary>
+        [JsonProperty("window")]
+        public WindowOptions? Window { get; set; }
+
         public static UiSettings CreateDefault()
         {
             return new UiSettings();
@@ -76,6 +80,11 @@ namespace FtpJumperLite.Models
             FontFamily = TrimOrNull(FontFamily);
             FontFile = TrimOrNull(FontFile);
 
+            if (Window != null)
+            {
+                notes += Window.Normalize();
+            }
+
             return notes;
         }
 
@@ -88,6 +97,85 @@ namespace FtpJumperLite.Models
 
             var trimmed = value.Trim();
             return trimmed.Length == 0 ? null : trimmed;
+        }
+    }
+
+    /// <summary>
+    /// 启动时的窗口位置与尺寸（settings.json 的 "window" 段，整段可省略）。
+    /// 坐标与尺寸都用**逻辑像素**（与程序里其它尺寸一致；175% 缩放下 100 = 屏幕上 175 个物理像素）。
+    /// </summary>
+    public sealed class WindowOptions
+    {
+        /// <summary>center（默认，主屏居中）/ remember（记住上次关闭时的位置）/ manual（用 x、y）。</summary>
+        [JsonProperty("placement")]
+        public string Placement { get; set; } = "center";
+
+        /// <summary>manual 时的左上角 X（逻辑像素；remember 模式会自动写回）。</summary>
+        [JsonProperty("x")]
+        public int? X { get; set; }
+
+        /// <summary>manual 时的左上角 Y（逻辑像素）。</summary>
+        [JsonProperty("y")]
+        public int? Y { get; set; }
+
+        /// <summary>是否记住窗口大小（remember 模式写回宽高）。</summary>
+        [JsonProperty("rememberSize")]
+        public bool RememberSize { get; set; }
+
+        /// <summary>记住的窗口宽度（逻辑像素；仅 rememberSize = true 时使用/写回）。</summary>
+        [JsonProperty("width")]
+        public int? Width { get; set; }
+
+        /// <summary>记住的窗口高度（逻辑像素）。</summary>
+        [JsonProperty("height")]
+        public int? Height { get; set; }
+
+        public string Normalize()
+        {
+            var notes = string.Empty;
+            var placement = (Placement ?? "").Trim().ToLowerInvariant();
+            if (placement != "center" && placement != "remember" && placement != "manual")
+            {
+                if (placement.Length > 0)
+                {
+                    notes += "window.placement=" + Placement + " 不认识，已回退为 center；";
+                }
+
+                placement = "center";
+            }
+
+            Placement = placement;
+
+            // 坐标允许为负（副屏在主屏左侧），只挡明显不可能的值；尺寸必须为正。
+            X = Clamp(X, -100000, 100000, "window.x", ref notes);
+            Y = Clamp(Y, -100000, 100000, "window.y", ref notes);
+            Width = Clamp(Width, 100, 100000, "window.width", ref notes);
+            Height = Clamp(Height, 100, 100000, "window.height", ref notes);
+
+            if (!RememberSize)
+            {
+                // 不记大小就别留着旧值，免得下次误用。
+                Width = null;
+                Height = null;
+            }
+
+            return notes;
+        }
+
+        private static int? Clamp(int? value, int min, int max, string key, ref string notes)
+        {
+            if (value == null)
+            {
+                return null;
+            }
+
+            if (value.Value < min || value.Value > max)
+            {
+                notes += key + "=" + value.Value + " 超出范围，已夹紧；";
+                return Math.Max(min, Math.Min(max, value.Value));
+            }
+
+            return value;
         }
     }
 

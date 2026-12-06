@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
 using FtpJumperLite.Models;
@@ -17,6 +18,12 @@ namespace FtpJumperLite.Ui
         private readonly RadioButton _light;
         private readonly RadioButton _dark;
         private readonly RadioButton _custom;
+        private readonly RadioButton _placeCenter;
+        private readonly RadioButton _placeRemember;
+        private readonly RadioButton _placeManual;
+        private readonly NumericUpDown _windowX;
+        private readonly NumericUpDown _windowY;
+        private readonly CheckBox _rememberSize;
         private readonly NumericUpDown _fontScale;
         private readonly UiSettings _original;
         private readonly UiPalette _palette;
@@ -49,16 +56,16 @@ namespace FtpJumperLite.Ui
 
             var y = S(16);
             Controls.Add(MakeLabel("主题", y));
-            y += S(28);
+            y += S(24);
 
-            _system = MakeRadio("跟随系统", y);
-            y += S(28);
-            _light = MakeRadio("浅色", y);
-            y += S(28);
-            _dark = MakeRadio("深色", y);
-            y += S(28);
-            _custom = MakeRadio("自定义调色板（写在 palette.custom）", y);
-            y += S(30);
+            // 主题单选必须独占一个容器：WinForms 里"同一个父容器内的 RadioButton 互斥"，
+            // 和"启动位置"那组放在一起的话，选主题会把位置选择取消掉（反之亦然）。
+            var themeGroup = MakeRadioGroup(y, S(112));
+            _system = MakeRadio(themeGroup, "跟随系统", 0);
+            _light = MakeRadio(themeGroup, "浅色", S(28));
+            _dark = MakeRadio(themeGroup, "深色", S(56));
+            _custom = MakeRadio(themeGroup, "自定义调色板（写在 palette.custom）", S(84));
+            y += S(112) + S(4);
 
             // palette.custom 还是空的时候选「自定义」不会有任何变化，这里直接说清楚，免得以为设置没生效。
             var customPalette = _original.Palette?.Custom;
@@ -96,6 +103,43 @@ namespace FtpJumperLite.Ui
             };
             Controls.Add(_fontScale);
             y += S(52);
+
+            // 启动位置：居中 / 记住上次 / 自定义坐标。
+            Controls.Add(MakeLabel("启动位置", y));
+            y += S(24);
+
+            var placement = (_original.Window?.Placement ?? WindowPlacement.Center).Trim().ToLowerInvariant();
+            var placeGroup = MakeRadioGroup(y, S(28));
+            _placeCenter = MakeRadio(placeGroup, "居中", 0, S(6));
+            _placeRemember = MakeRadio(placeGroup, "记住上次", 0, S(110));
+            _placeManual = MakeRadio(placeGroup, "自定义", 0, S(230));
+            _placeCenter.Checked = placement == WindowPlacement.Center || placement.Length == 0;
+            _placeRemember.Checked = placement == WindowPlacement.Remember;
+            _placeManual.Checked = placement == WindowPlacement.Manual;
+            _placeCenter.CheckedChanged += (_, _) => UpdatePlacementControls();
+            _placeRemember.CheckedChanged += (_, _) => UpdatePlacementControls();
+            _placeManual.CheckedChanged += (_, _) => UpdatePlacementControls();
+            y += S(28) + S(6);
+
+            y += S(34);
+            Controls.Add(MakeLabel("X", y + S(3), S(24)));
+            _windowX = MakeNumber(y, S(48), _original.Window?.X);
+            Controls.Add(MakeLabel("Y", y + S(3), S(150)));
+            _windowY = MakeNumber(y, S(174), _original.Window?.Y);
+            y += S(34);
+
+            _rememberSize = new CheckBox
+            {
+                Text = "同时记住窗口大小",
+                Left = S(24),
+                Top = y,
+                AutoSize = true,
+                ForeColor = palette.TitleText,
+                BackColor = palette.FormBack,
+                Checked = _original.Window?.RememberSize ?? false
+            };
+            Controls.Add(_rememberSize);
+            y = _rememberSize.Bottom + S(14);
 
             // 界面字体：默认是微软雅黑 UI；可以选一个未安装的 .ttf/.otf 文件（随程序分发即可）。
             Controls.Add(MakeLabel("界面字体（可选未安装的字体文件）", y));
@@ -169,15 +213,61 @@ namespace FtpJumperLite.Ui
             AcceptButton = ok;
             CancelButton = cancel;
 
-            // 高度按内容算（高 DPI 下标签可能换行），再夹到屏幕可用区；不写死高度，
-            // 否则内容一长就会把底部按钮顶出客户区。
-            var desiredHeight = y + S(32) + S(16);
+            // 内容放进可滚动面板、按钮固定底部：高 DPI + 自定义字体下内容会超出屏幕，
+            // 固定高度会把「确定/取消」顶出客户区（回归测试抓过 bottom=979 > client=963）。
+            var content = new Panel
+            {
+                AutoScroll = true,
+                BackColor = palette.FormBack,
+                Location = Point.Empty
+            };
+            var movable = new List<Control>();
+            foreach (Control child in Controls)
+            {
+                if (child != ok && child != cancel)
+                {
+                    movable.Add(child);
+                }
+            }
+
+            foreach (var child in movable)
+            {
+                Controls.Remove(child);
+                content.Controls.Add(child);
+            }
+
+            Controls.Add(content);
+            Controls.Add(ok);
+            Controls.Add(cancel);
+
+            // 高度按内容算（高 DPI 下标签可能换行），再夹到屏幕可用区；内容超出就由面板滚动。
+            var desiredHeight = y + S(52);
             var work = Screen.PrimaryScreen?.WorkingArea.Height ?? 1080;
             var nonClient = Height - ClientSize.Height;
             var maxClient = Math.Max(S(220), work - nonClient - S(24));
             ClientSize = new Size(S(360), Math.Min(desiredHeight, maxClient));
 
             SelectCurrentTheme();
+            UpdatePlacementControls();
+            LayoutChrome(content, ok, cancel);
+            Resize += (_, _) => LayoutChrome(content, ok, cancel);
+        }
+
+        /// <summary>内容面板占满按钮栏以上；两个按钮贴右下（尺寸随窗口变）。</summary>
+        private void LayoutChrome(Panel content, Win11Button ok, Win11Button cancel)
+        {
+            var barHeight = S(52);
+            var clientWidth = ClientSize.Width;
+            var clientHeight = ClientSize.Height;
+
+            content.Bounds = new Rectangle(0, 0, clientWidth, Math.Max(S(120), clientHeight - barHeight));
+
+            var buttonTop = Math.Max(content.Bottom + S(10), clientHeight - barHeight + S(10));
+            var rightMargin = S(18);
+            cancel.Left = clientWidth - rightMargin - cancel.Width;
+            ok.Left = cancel.Left - S(10) - ok.Width;
+            ok.Top = buttonTop;
+            cancel.Top = buttonTop;
         }
 
         /// <summary>确定后用户的选择（调色板覆盖原样保留，本窗口不改它）。</summary>
@@ -200,7 +290,21 @@ namespace FtpJumperLite.Ui
                     FontScale = (int)_fontScale.Value,
                     FontFamily = _pendingFontFamily,
                     FontFile = _pendingFontFile,
-                    Palette = _original.Palette
+                    Palette = _original.Palette,
+                    Window = new WindowOptions
+                    {
+                        Placement = _placeManual.Checked
+                            ? WindowPlacement.Manual
+                            : _placeRemember.Checked
+                                ? WindowPlacement.Remember
+                                : WindowPlacement.Center,
+                        X = (int)_windowX.Value,
+                        Y = (int)_windowY.Value,
+                        RememberSize = _rememberSize.Checked,
+                        // 宽高由主窗口关闭时按实际尺寸写回，这里先沿用原值。
+                        Width = _original.Window?.Width,
+                        Height = _original.Window?.Height
+                    }
                 };
             }
         }
@@ -359,14 +463,14 @@ namespace FtpJumperLite.Ui
             }
         }
 
-        private Label MakeLabel(string text, int top)
+        private Label MakeLabel(string text, int top, int? left = null)
         {
             // AutoSize：Label 的默认高度是硬编码 23px，不随 DPI 变；
             // 高 DPI 下字体会长到 27px+，固定高度会把文字裁掉。MaximumSize 只限宽度，到边自动换行。
             return new Label
             {
                 Text = text,
-                Left = S(18),
+                Left = left ?? S(18),
                 Top = top,
                 AutoSize = true,
                 MaximumSize = new Size(S(330), 0),
@@ -375,20 +479,68 @@ namespace FtpJumperLite.Ui
             };
         }
 
-        private RadioButton MakeRadio(string text, int top)
+        /// <summary>启动位置用的坐标输入框（逻辑像素，可负 = 副屏在主屏左侧）。</summary>
+        private NumericUpDown MakeNumber(int top, int left, int? value)
+        {
+            var box = new NumericUpDown
+            {
+                Left = left,
+                Top = top,
+                Width = S(90),
+                Minimum = -100000,
+                Maximum = 100000,
+                Value = Math.Max(-100000, Math.Min(100000, value ?? 0)),
+                BackColor = _palette.CardBack,
+                ForeColor = _palette.TitleText,
+                BorderStyle = BorderStyle.FixedSingle
+            };
+            Controls.Add(box);
+            return box;
+        }
+
+        /// <summary>只有「自定义」才允许改坐标；「记住上次」和「自定义」才有「记住大小」的意义。</summary>
+        private void UpdatePlacementControls()
+        {
+            if (_windowX == null || _windowY == null || _rememberSize == null)
+            {
+                return;
+            }
+
+            var manual = _placeManual.Checked;
+            _windowX.Enabled = manual;
+            _windowY.Enabled = manual;
+            _rememberSize.Enabled = !_placeCenter.Checked;
+        }
+
+        /// <summary>给一组 RadioButton 用的独立容器（同容器内的单选框才会互斥）。</summary>
+        private Panel MakeRadioGroup(int top, int height)
+        {
+            var panel = new Panel
+            {
+                Left = S(18),
+                Top = top,
+                Width = S(324),
+                Height = height,
+                BackColor = _palette.FormBack
+            };
+            Controls.Add(panel);
+            return panel;
+        }
+
+        private RadioButton MakeRadio(Control parent, string text, int top, int? left = null)
         {
             // 同上：RadioButton 默认尺寸也是硬编码（104×24），必须让它自己跟着字体长高。
             var radio = new RadioButton
             {
                 Text = text,
-                Left = S(24),
+                Left = left ?? S(6),
                 Top = top,
                 AutoSize = true,
                 MaximumSize = new Size(S(320), 0),
                 ForeColor = ForeColor,
                 BackColor = BackColor
             };
-            Controls.Add(radio);
+            parent.Controls.Add(radio);
             return radio;
         }
 

@@ -108,6 +108,9 @@ namespace FtpJumperLite.Ui
         /// <summary>启动阶段配置读取失败时先记下来，等窗口显示后再弹窗（构造期间弹模态会卡住测试/自动化）。</summary>
         private string? _pendingConfigError;
 
+        /// <summary>窗口标题（单实例激活时用 FindWindow 找它，所以只能有一个来源）。</summary>
+        public const string WindowTitle = "课堂资料助手 Lite · FtpJumper";
+
         public MainForm(string? configPath)
         {
             _configPath = string.IsNullOrWhiteSpace(configPath) ? ConfigStore.DefaultConfigPath : configPath!;
@@ -135,7 +138,7 @@ namespace FtpJumperLite.Ui
             }
 
             Font = _fonts.Create(11F);
-            Text = "课堂资料助手 Lite · FtpJumper";
+            Text = WindowTitle;
             StartPosition = FormStartPosition.CenterScreen;
 
             var appIcon = AppIcon.Value;
@@ -719,6 +722,13 @@ namespace FtpJumperLite.Ui
             }
         }
 
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            // remember 模式：关窗前把位置（可选尺寸）写回 settings.json。
+            SaveWindowPlacement();
+            base.OnFormClosing(e);
+        }
+
         protected override void Dispose(bool disposing)
         {
             if (disposing)
@@ -855,8 +865,8 @@ namespace FtpJumperLite.Ui
             // 尺寸/DPI 都定下来之后自己摆位置。不能只靠 StartPosition=CenterScreen：
             // 构造函数里 RealDpi() 会通过 CreateGraphics() 提前创建句柄，StartPosition 在那一刻就按
             // "还没有尺寸的窗体"生效（或被系统默认级联位置顶掉），于是 200% 机器上窗口落在屏幕左上角、
-            // 下沿压住任务栏。这里显式居中并夹进工作区，位置只由最终尺寸决定。
-            CenterOnPrimaryWorkArea();
+            // 下沿压住任务栏。这里按设置显式摆位并夹进工作区，位置只由最终尺寸决定。
+            ApplyWindowPlacement();
 
             // 句柄可能在着色板之前就建好了（RealDpi），这里按最终的主题再刷一次标题栏。
             ApplyTitleBarTheme();
@@ -897,17 +907,92 @@ namespace FtpJumperLite.Ui
                 MessageBoxIcon.Warning);
         }
 
-        /// <summary>把窗口在<b>主屏工作区</b>内居中摆放，并保证整个窗口不越出工作区（含任务栏区域）。</summary>
-        private void CenterOnPrimaryWorkArea()
+        /// <summary>
+        /// 按 settings.json 的 window 段摆放窗口：center（默认）/ remember / manual。
+        /// 无论哪种模式，最终都会夹进某块屏幕的工作区内（防止旧坐标/拔掉的副屏把窗口弄到屏幕外）。
+        /// </summary>
+        private void ApplyWindowPlacement()
         {
-            var work = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 800);
-            var target = ComputeCenteredLocation(Size, work);
+            var screens = Screen.AllScreens;
+            var workAreas = new Rectangle[screens.Length];
+            var primaryIndex = -1;
+            for (var i = 0; i < screens.Length; i++)
+            {
+                workAreas[i] = screens[i].WorkingArea;
+                if (screens[i].Primary)
+                {
+                    primaryIndex = i;
+                }
+            }
+
+            if (primaryIndex < 0 && workAreas.Length > 0)
+            {
+                primaryIndex = 0;
+            }
+
+            var target = WindowPlacement.Compute(_settings.Window, _dpiScale, Size, workAreas, primaryIndex);
 
             // 交给系统兜底不如自己算：设为 Manual 后不会再被 StartPosition / 系统默认位置改写。
             StartPosition = FormStartPosition.Manual;
-            Location = target;
+            Bounds = target;
 
-            AppLogger.Info("窗口定位：工作区=" + work + " 窗口=" + Size + " → 位置=" + Location);
+            AppLogger.Info("窗口定位：模式=" + (_settings.Window?.Placement ?? WindowPlacement.Center)
+                           + " 屏幕数=" + workAreas.Length
+                           + " 窗口=" + target
+                           + " DPI缩放=" + _dpiScale.ToString("0.##"));
+        }
+
+        /// <summary>
+        /// 关闭时按 remember 模式写回位置（可选尺寸）。
+        /// 只有值真的变了才写盘 —— 免得"只是关个窗口"就把用户手写的 settings.json 重排一遍。
+        /// </summary>
+        private void SaveWindowPlacement()
+        {
+            var options = _settings.Window;
+            if (options == null || (options.Placement ?? WindowPlacement.Center).Trim().ToLowerInvariant() != WindowPlacement.Remember)
+            {
+                return;
+            }
+
+            // 文件本来就读取失败时不要覆盖它（否则会把用户的内容换成内存里的设置）。
+            if (_settingsLoadError != null)
+            {
+                return;
+            }
+
+            var bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            var scale = _dpiScale <= 0F ? 1F : _dpiScale;
+            var x = (int)Math.Round(bounds.X / scale);
+            var y = (int)Math.Round(bounds.Y / scale);
+            var width = (int)Math.Round(bounds.Width / scale);
+            var height = (int)Math.Round(bounds.Height / scale);
+
+            var changed = options.X != x || options.Y != y;
+            options.Placement = WindowPlacement.Remember;
+            options.X = x;
+            options.Y = y;
+
+            if (options.RememberSize)
+            {
+                changed |= options.Width != width || options.Height != height;
+                options.Width = width;
+                options.Height = height;
+            }
+
+            if (!changed)
+            {
+                return;
+            }
+
+            if (_settingsStore.TrySave(_settings, out var error))
+            {
+                AppLogger.Info("已记住窗口位置：x=" + x + " y=" + y
+                               + (options.RememberSize ? " w=" + width + " h=" + height : string.Empty));
+            }
+            else
+            {
+                AppLogger.Warn("记住窗口位置失败：" + error);
+            }
         }
 
         /// <summary>

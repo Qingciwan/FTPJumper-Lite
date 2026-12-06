@@ -29,11 +29,25 @@ namespace FtpJumperLite
             AppLogger.Info("程序启动（lite 版：直接把 ftp:// 网址交给系统默认处理器）。数据目录：" + AppPaths.DataRoot
                            + (AppPaths.IsUsingFallbackDataRoot ? "（应用目录不可写，已回退到用户 AppData）" : ""));
             LogDisplayInfo();
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new MainForm(options.ConfigPath));
-            AppLogger.Info("程序正常退出。");
-            return 0;
+
+            // 单实例：同一数据目录只保留一个窗口（日志不会混、也不会莫名其妙开出一堆）。
+            // --selfcheck / --url 在上面早就 return 了，不受此限制。
+            if (!SingleInstance.TryAcquire(options.ConfigPath, out var instanceMutex))
+            {
+                var otherPid = SingleInstance.ActivateExisting(MainForm.WindowTitle);
+                AppLogger.Info("已有实例在运行" + (otherPid > 0 ? "（PID " + otherPid + "，已切到前台）" : "（未找到窗口）")
+                               + "，本次启动退出。");
+                return 0;
+            }
+
+            using (instanceMutex)
+            {
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                Application.Run(new MainForm(options.ConfigPath));
+                AppLogger.Info("程序正常退出。");
+                return 0;
+            }
         }
 
         /// <summary>
