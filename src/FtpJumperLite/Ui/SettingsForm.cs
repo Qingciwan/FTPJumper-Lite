@@ -30,6 +30,7 @@ namespace FtpJumperLite.Ui
         private readonly float _dpiScale;
         private readonly string? _baseDirectory;
         private readonly Label _fontLabel;
+        private readonly Font _dialogFont;
         private string? _pendingFontFile;
         private string? _pendingFontFamily;
 
@@ -51,7 +52,8 @@ namespace FtpJumperLite.Ui
             Text = "设置";
             BackColor = palette.FormBack;
             ForeColor = palette.TitleText;
-            Font = fonts.Create(10F);
+            _dialogFont = fonts.Create(10F);
+            Font = _dialogFont;
             ClientSize = new Size(S(360), S(320));
 
             var y = S(16);
@@ -85,9 +87,10 @@ namespace FtpJumperLite.Ui
                 y = hint.Bottom + S(10);
             }
 
-            // 标签单独一行、输入框在它下面 —— 之前两者用了同一个 Left/Top，会叠在一起。
-            Controls.Add(MakeLabel("字号（60~200，100 = 默认）", y));
-            y += S(20);
+            // 标签单独一行、输入框在它下面；间距按标签实际高度算，别让字贴在框上。
+            var fontScaleLabel = MakeLabel("字号（60~200，100 = 默认）", y);
+            Controls.Add(fontScaleLabel);
+            y = fontScaleLabel.Bottom + S(8);
 
             _fontScale = new NumericUpDown
             {
@@ -163,7 +166,7 @@ namespace FtpJumperLite.Ui
                 Text = "选择字体文件…",
                 Left = S(18),
                 Top = y,
-                Width = S(140),
+                Width = UiTextMetrics.FitControlWidth(_dialogFont, S(140), S(28), "选择字体文件…"),
                 Height = S(32),
                 Palette = palette,
                 DpiScale = _dpiScale
@@ -173,14 +176,14 @@ namespace FtpJumperLite.Ui
             var resetFont = new Win11Button
             {
                 Text = "恢复默认",
-                Left = S(166),
                 Top = y,
-                Width = S(100),
+                Width = UiTextMetrics.FitControlWidth(_dialogFont, S(100), S(28), "恢复默认"),
                 Height = S(32),
                 Palette = palette,
                 DpiScale = _dpiScale
             };
             resetFont.Click += (_, _) => ResetFontToDefault();
+            resetFont.Left = chooseFont.Right + S(10);
 
             Controls.Add(chooseFont);
             Controls.Add(resetFont);

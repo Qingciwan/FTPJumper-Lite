@@ -21,9 +21,18 @@ namespace FtpJumperLite.Ui
         private const int FieldWidth = 374;
         private const int ButtonBarHeight = 52;
 
+        /// <summary>标签与它下面输入框的间距（太小会显得字贴在框上）。</summary>
+        private const int LabelGap = 8;
+
+        /// <summary>一行结束到下一行标签的间距。</summary>
+        private const int RowGap = 14;
+
         private readonly UiPalette _palette;
         private readonly float _dpiScale;
         private readonly Subject? _existing;
+        private readonly Font _dialogFont;
+        private readonly int _contentWidth;
+        private readonly int _clientWidth;
         private readonly TextBox _id;
         private readonly TextBox _name;
         private readonly TextBox _host;
@@ -50,11 +59,18 @@ namespace FtpJumperLite.Ui
             Text = existing == null ? "新增科目" : "编辑科目";
             BackColor = palette.FormBack;
             ForeColor = palette.TitleText;
-            Font = (fonts ?? UiFontSet.Default).Create(10F);
+            _dialogFont = (fonts ?? UiFontSet.Default).Create(10F);
+            Font = _dialogFont;
+
+            // 宽度按"实际字体"量：自定义字体可能比微软雅黑宽很多，固定宽度会把下拉框/按钮里的字裁掉。
+            var maxContentWidth = MaxContentWidth();
+            var requiredWidth = Math.Max(MeasureLabelWidths(), MeasureControlWidths());
+            _contentWidth = UiTextMetrics.FitContentWidth(S(FieldWidth), requiredWidth, maxContentWidth);
+            _clientWidth = Math.Max(S(DialogWidth), S(18) + _contentWidth + S(38));
 
             // 先给一个临时尺寸，用来量出标题栏/边框占多少，再按内容算最终高度。
-            ClientSize = new Size(S(DialogWidth), S(400));
-            MinimumSize = new Size(S(DialogWidth) + S(16), S(320));
+            ClientSize = new Size(_clientWidth, S(400));
+            MinimumSize = new Size(_clientWidth + S(16), S(320));
 
             var content = new Panel
             {
@@ -76,12 +92,12 @@ namespace FtpJumperLite.Ui
             content.Controls.Add(portLabel);
             content.Controls.Add(credentialLabel);
 
-            var pairTop = Math.Max(portLabel.Bottom, credentialLabel.Bottom) + S(4);
+            var pairTop = Math.Max(portLabel.Bottom, credentialLabel.Bottom) + S(LabelGap);
             _port = new NumericUpDown
             {
                 Left = S(18),
                 Top = pairTop,
-                Width = S(90),
+                Width = Math.Max(S(90), UiTextMetrics.FitControlWidth(_dialogFont, S(90), S(30), "65535")),
                 Minimum = 1,
                 Maximum = 65535,
                 Value = Math.Max(1, Math.Min(65535, existing?.Port ?? 21)),
@@ -93,7 +109,7 @@ namespace FtpJumperLite.Ui
             {
                 Left = S(132),
                 Top = pairTop,
-                Width = S(200),
+                Width = Math.Max(S(200), UiTextMetrics.FitControlWidth(_dialogFont, S(200), S(52), "prompt")),
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 BackColor = _palette.CardBack,
                 ForeColor = _palette.TitleText
@@ -104,7 +120,7 @@ namespace FtpJumperLite.Ui
                 : "inline";
             content.Controls.Add(_port);
             content.Controls.Add(_credentialMode);
-            y = Math.Max(_port.Bottom, _credentialMode.Bottom) + S(12);
+            y = Math.Max(_port.Bottom, _credentialMode.Bottom) + S(RowGap);
 
             _user = AddField(content, "账号", ref y, existing?.User ?? "");
             _password = AddField(content, "密码（明文保存在 subjects.json，与现状一致）", ref y, existing?.Password ?? "");
@@ -115,7 +131,7 @@ namespace FtpJumperLite.Ui
             content.Controls.Add(colorLabel);
             content.Controls.Add(textureLabel);
 
-            var styleTop = Math.Max(colorLabel.Bottom, textureLabel.Bottom) + S(4);
+            var styleTop = Math.Max(colorLabel.Bottom, textureLabel.Bottom) + S(LabelGap);
             _color = new ComboBox
             {
                 Left = S(18),
@@ -131,7 +147,10 @@ namespace FtpJumperLite.Ui
             {
                 Left = S(236),
                 Top = styleTop,
-                Width = S(176),
+                // 底纹下拉一直撑到内容区右边缘：宽字体下"gradient（渐变）"也放得下。
+                Width = Math.Max(
+                    Math.Max(S(176), _contentWidth - S(236)),
+                    UiTextMetrics.FitControlWidth(_dialogFont, S(176), S(52), "gradient（渐变）")),
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 BackColor = _palette.CardBack,
                 ForeColor = _palette.TitleText
@@ -140,14 +159,14 @@ namespace FtpJumperLite.Ui
             _texture.SelectedIndex = TextureToIndex(existing?.Texture);
             content.Controls.Add(_color);
             content.Controls.Add(_texture);
-            y = Math.Max(_color.Bottom, _texture.Bottom) + S(12);
+            y = Math.Max(_color.Bottom, _texture.Bottom) + S(RowGap);
 
             var note = new Label
             {
                 Left = S(18),
                 Top = y,
                 AutoSize = true,
-                MaximumSize = new Size(S(FieldWidth), 0),
+                MaximumSize = new Size(_contentWidth, 0),
                 ForeColor = _palette.SubText,
                 BackColor = _palette.FormBack,
                 Text = "保存后会整份校验通过才写回 subjects.json；写回前自动备份为 .bak。"
@@ -157,7 +176,7 @@ namespace FtpJumperLite.Ui
             var okButton = new Win11Button
             {
                 Text = "保存",
-                Width = S(90),
+                Width = UiTextMetrics.FitControlWidth(_dialogFont, S(90), S(26), "保存"),
                 Height = S(32),
                 Palette = palette,
                 DpiScale = _dpiScale
@@ -165,7 +184,7 @@ namespace FtpJumperLite.Ui
             var cancelButton = new Win11Button
             {
                 Text = "取消",
-                Width = S(90),
+                Width = UiTextMetrics.FitControlWidth(_dialogFont, S(90), S(26), "取消"),
                 Height = S(32),
                 Palette = palette,
                 DpiScale = _dpiScale,
@@ -182,10 +201,44 @@ namespace FtpJumperLite.Ui
             // 高度 = 内容 + 按钮栏；再夹到屏幕可用区（内容超高时内容区自己滚，按钮不动）。
             var contentHeight = note.Bottom + S(12);
             var desiredHeight = contentHeight + S(ButtonBarHeight) + S(8);
-            ClientSize = new Size(S(DialogWidth), Math.Min(desiredHeight, MaxClientHeight()));
+            ClientSize = new Size(_clientWidth, Math.Min(desiredHeight, MaxClientHeight()));
 
             LayoutChrome(content, okButton, cancelButton);
             Resize += (_, _) => LayoutChrome(content, okButton, cancelButton);
+        }
+
+        /// <summary>内容区最大宽度：屏幕可用区宽度的九成（留出边距/滚动条），防止宽字体把窗口撑出屏幕。</summary>
+        private int MaxContentWidth()
+        {
+            var work = Screen.PrimaryScreen?.WorkingArea.Width ?? 1280;
+            return Math.Max(S(260), work - S(120));
+        }
+
+        /// <summary>按当前字体量出"最长的标签"需要多宽（标签本身允许换行，这里只是尽量少换行）。</summary>
+        private int MeasureLabelWidths()
+        {
+            var widest = UiTextMetrics.WidestOf(
+                _dialogFont,
+                "标识（英文/数字，用于日志与本地目录名）",
+                "科目名称（显示在卡片上）",
+                "密码（明文保存在 subjects.json，与现状一致）",
+                "远端路径（留空 = 站点根目录）",
+                "强调色（左侧色条 + 极淡同色底；留空 = 跟随主题）");
+            return widest + S(24);
+        }
+
+        /// <summary>按当前字体量出下拉框需要多宽（最长选项 + 箭头/内边距），按它所在的列左边界算总宽。</summary>
+        private int MeasureControlWidths()
+        {
+            var textureNeed = UiTextMetrics.WidestOf(
+                _dialogFont,
+                "无",
+                "stripe（斜纹）",
+                "dots（点阵）",
+                "grid（网格）",
+                "gradient（渐变）") + S(52);
+            var credentialNeed = UiTextMetrics.WidestOf(_dialogFont, "inline", "prompt") + S(52);
+            return Math.Max(S(236) + textureNeed, S(132) + credentialNeed);
         }
 
         /// <summary>通过校验后的科目标（只在 DialogResult=OK 时有效）。</summary>
@@ -307,20 +360,20 @@ namespace FtpJumperLite.Ui
         {
             var labelControl = MakeLabel(label, y);
             parent.Controls.Add(labelControl);
-            y = labelControl.Bottom + S(4);
+            y = labelControl.Bottom + S(LabelGap);
 
             var box = new TextBox
             {
                 Left = S(18),
                 Top = y,
-                Width = S(FieldWidth),
+                Width = _contentWidth,
                 Text = initial,
                 BackColor = _palette.CardBack,
                 ForeColor = _palette.TitleText,
                 BorderStyle = BorderStyle.FixedSingle
             };
             parent.Controls.Add(box);
-            y = box.Bottom + S(12);
+            y = box.Bottom + S(RowGap);
             return box;
         }
 
@@ -334,7 +387,7 @@ namespace FtpJumperLite.Ui
                 Left = left ?? S(18),
                 Top = top,
                 AutoSize = true,
-                MaximumSize = new Size(S(FieldWidth), 0),
+                MaximumSize = new Size(_contentWidth, 0),
                 ForeColor = _palette.SubText,
                 BackColor = _palette.FormBack
             };
