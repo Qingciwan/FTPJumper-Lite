@@ -184,7 +184,8 @@ namespace FtpJumperLite.Ui
                 Text = text,
                 Left = left,
                 Top = top,
-                Width = width,
+                // 宽度按文字量：宽字体下「系统字体目录」这类长按钮不会被裁。
+                Width = Math.Max(width, UiTextMetrics.MeasureWidth(Font, text) + S(28)),
                 Height = S(32),
                 Palette = _palette,
                 DpiScale = _dpiScale
