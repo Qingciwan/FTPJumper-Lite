@@ -1005,6 +1005,68 @@ namespace FtpJumperLite.Tests
             return null;
         }
 
+        /// <summary>
+        /// 右键菜单回归（0.1.2 现场崩溃）：以前每次现建菜单、在 Closed 里 Dispose 它。
+        /// 关闭下拉时 WinForms 还要用它的 Handle → ObjectDisposedException；
+        /// 下一次鼠标按下又在消息过滤链里再抛一次（ThreadException 接不住）→ 进程崩溃。
+        /// 这里验证：关闭后不释放、多次右击复用同一实例、_menuSubject 跟着换、窗体释放时一起释放。
+        /// </summary>
+        [Fact]
+        public void SubjectMenu_IsReused_AndNotDisposedWhenClosed()
+        {
+            var configPath = Path.Combine(_dir, "menu.json");
+            File.WriteAllText(configPath, BuildConfigJson(2));
+
+            Exception? failure = null;
+            ContextMenuStrip? menu = null;
+            var thread = new Thread(() =>
+            {
+                MakeThreadDpiAware();
+                try
+                {
+                    using (var form = new MainForm(configPath))
+                    {
+                        form.CreateControl();
+                        form.PerformLayout();
+
+                        var subjects = GetList(form).Subjects;
+                        Assert.True(subjects.Count >= 2, "测试配置应至少有两个科目");
+
+                        var show = typeof(MainForm).GetMethod("ShowSubjectMenu", BindingFlags.NonPublic | BindingFlags.Instance);
+                        Assert.NotNull(show);
+
+                        show!.Invoke(form, new object[] { subjects[0], new Point(200, 200) });
+                        menu = GetPrivateField<ContextMenuStrip>(form, "_subjectMenu");
+                        Assert.False(menu.IsDisposed);
+                        Assert.True(menu.Visible, "调用了 ShowSubjectMenu 之后菜单应当是显示状态");
+
+                        // 关闭下拉：旧实现在 Closed 里 Dispose → 这里之后就 IsDisposed = true
+                        menu.Close();
+                        Assert.False(menu.IsDisposed, "右键菜单在关闭后不能立刻被释放（这正是崩溃的根因）");
+
+                        // 第二次右击：必须是同一个实例（不再现建），_menuSubject 指向新科目
+                        show.Invoke(form, new object[] { subjects[1], new Point(220, 220) });
+                        Assert.Same(menu, GetPrivateField<ContextMenuStrip>(form, "_subjectMenu"));
+                        Assert.Equal(subjects[1].Id, GetPrivateField<Subject>(form, "_menuSubject").Id);
+                        menu.Close();
+                        Assert.False(menu.IsDisposed);
+                    }
+
+                    // 窗体释放后，菜单跟着释放（生命周期由 MainForm 管）
+                    Assert.True(menu!.IsDisposed, "MainForm.Dispose 之后菜单应当被释放");
+                }
+                catch (Exception ex)
+                {
+                    failure = ex;
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+
+            Assert.True(failure == null, "右键菜单生命周期不对：" + failure);
+        }
+
         private static SubjectListControl GetList(MainForm form)
         {
             return GetPrivateField<SubjectListControl>(form, "_subjectList");

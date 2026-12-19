@@ -91,6 +91,12 @@ namespace FtpJumperLite.Ui
         private readonly Win11Button _btnOpenConfig;
         private readonly Win11Button _btnQuit;
         private readonly ToolStripStatusLabel _statusLabel;
+
+        /// <summary>科目右键菜单（长生命周期、复用；跟窗体一起 Dispose，绝不在 Closed 里释放）。</summary>
+        private ContextMenuStrip? _subjectMenu;
+
+        /// <summary>当前这次右键菜单对应的科目。</summary>
+        private Subject? _menuSubject;
         private UiPalette _palette = UiPalette.Light();
         private UiFontSet _fonts = UiFontSet.Default;
         private List<Subject> _subjects = new List<Subject>();
@@ -329,16 +335,42 @@ namespace FtpJumperLite.Ui
         }
 
         /// <summary>科目右键菜单：编辑 / 删除 / 新增 / 打开配置目录。</summary>
+        /// <remarks>
+        /// 菜单是长生命周期的字段，**绝不**在 Closed 里 Dispose：
+        /// WinForms 关闭下拉时 OnItemClicked → SetVisibleCore(false) 之后还要用它的 Handle，
+        /// 在 Closed 里释放会抛 ObjectDisposedException；随后 ToolStripManager.ModalMenuFilter
+        /// 还拿着这个已释放的菜单，下一次鼠标按下就会在消息过滤链里再抛一次（ThreadException
+        /// 接不住）→ 进程直接崩。菜单在 Dispose(bool) 里跟窗体一起释放。
+        /// </remarks>
         private void ShowSubjectMenu(Subject subject, Point screenLocation)
         {
-            var menu = new ContextMenuStrip { BackColor = _palette.CardBack, ForeColor = _palette.TitleText };
-            menu.Items.Add("编辑此科目…", null, (_, _) => EditSubject(subject));
-            menu.Items.Add("删除此科目…", null, (_, _) => DeleteSubject(subject));
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("新增科目…", null, (_, _) => AddSubject());
-            menu.Items.Add("打开配置目录", null, (_, _) => OpenConfigDirectory(null, EventArgs.Empty));
-            menu.Closed += (_, _) => menu.Dispose();
-            menu.Show(screenLocation);
+            if (_subjectMenu == null)
+            {
+                _subjectMenu = new ContextMenuStrip();
+                _subjectMenu.Items.Add("编辑此科目…", null, (_, _) =>
+                {
+                    if (_menuSubject != null)
+                    {
+                        EditSubject(_menuSubject);
+                    }
+                });
+                _subjectMenu.Items.Add("删除此科目…", null, (_, _) =>
+                {
+                    if (_menuSubject != null)
+                    {
+                        DeleteSubject(_menuSubject);
+                    }
+                });
+                _subjectMenu.Items.Add(new ToolStripSeparator());
+                _subjectMenu.Items.Add("新增科目…", null, (_, _) => AddSubject());
+                _subjectMenu.Items.Add("打开配置目录", null, (_, _) => OpenConfigDirectory(null, EventArgs.Empty));
+            }
+
+            // 主题切换后颜色跟着走（菜单是复用的，不能只在创建时设一次）。
+            _subjectMenu.BackColor = _palette.CardBack;
+            _subjectMenu.ForeColor = _palette.TitleText;
+            _menuSubject = subject;
+            _subjectMenu.Show(screenLocation);
         }
 
         /// <summary>编辑一个已有科目：表单预填当前值，保存走整份校验。</summary>
@@ -736,6 +768,8 @@ namespace FtpJumperLite.Ui
                 _settingsWatcher?.Dispose();
                 _settingsWatcher = null;
                 _settingsReloadTimer?.Dispose();
+                _subjectMenu?.Dispose();
+                _subjectMenu = null;
             }
 
             base.Dispose(disposing);
