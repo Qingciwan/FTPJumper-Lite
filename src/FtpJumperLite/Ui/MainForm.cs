@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Forms;
 using FtpJumperLite.Models;
 using FtpJumperLite.Services;
@@ -1382,7 +1384,6 @@ namespace FtpJumperLite.Ui
                 dir = ".";
             }
 
-            string? firstError = null;
             try
             {
                 Directory.CreateDirectory(dir);
@@ -1393,34 +1394,120 @@ namespace FtpJumperLite.Ui
                 return;
             }
 
-            // 首选：让 Shell 打开这个目录（交给已经在跑的资源管理器，**不新起 explorer.exe 进程**）。
-            // 直接 Process.Start("explorer.exe", …) 在部分机器上会因第三方注入的 DLL 初始化失败，
-            // 报 0xC0000142「应用程序无法正常启动」——现场就是这样。
-            if (TryOpenWithShell(dir, out firstError))
+            var file = File.Exists(_configPath) ? _configPath : null;
+            var tried = new StringBuilder();
+
+            // 1) SHOpenFolderAndSelectItems：「在文件夹中显示」的标准 API。请**已在运行**的资源管理器
+            //    打开目录并选中配置文件 —— 不新起 explorer.exe 进程，也不经过 ShellExecute 的文件关联。
+            if (TryRevealInExplorer(dir, file, out var revealError))
             {
+                AppLogger.Info("打开配置目录：SHOpenFolderAndSelectItems 成功 → " + dir);
                 return;
             }
 
-            // 退路：仍然是 explorer.exe /select（能选中配置文件更好），不行再说一声。
+            tried.Append("SHOpenFolderAndSelectItems=").Append(revealError).Append("；");
+
+            // 2) ShellExecuteEx 打开目录（同样不新建进程）。
+            if (TryOpenWithShell(dir, out var shellError))
+            {
+                AppLogger.Info("打开配置目录：ShellExecute 成功 → " + dir);
+                return;
+            }
+
+            tried.Append("ShellExecute=").Append(shellError).Append("；");
+
+            // 3) 最后才直接起 explorer.exe（部分机器上它会以 0xC0000142 退出，所以要看退出码）。
             string? selectError = null;
-            if (File.Exists(_configPath) && TryStartExplorer("/select,\"" + _configPath + "\"", out selectError))
+            if (file != null && TryStartExplorer("/select,\"" + file + "\"", out selectError))
             {
+                AppLogger.Info("打开配置目录：explorer.exe /select 成功 → " + dir);
                 return;
             }
 
-            string? plainError = null;
-            if (TryStartExplorer("\"" + dir + "\"", out plainError))
+            tried.Append("explorer /select=").Append(selectError).Append("；");
+
+            if (TryStartExplorer("\"" + dir + "\"", out var plainError))
             {
+                AppLogger.Info("打开配置目录：explorer.exe 成功 → " + dir);
                 return;
             }
 
-            AppLogger.Warn("打开配置目录失败：" + dir + "（shell：" + firstError + "；explorer：" + (plainError ?? selectError) + "）");
+            tried.Append("explorer=").Append(plainError);
+
+            AppLogger.Warn("打开配置目录失败：" + dir + "；" + tried);
             MessageBox.Show(
                 this,
-                "没能自动打开资源管理器，请手动打开这个文件夹：\r\n\r\n" + dir,
+                "没能自动打开资源管理器，请手动打开这个文件夹：\r\n\r\n" + dir + "\r\n\r\n（日志里记下了每一步的失败原因：" + tried + "）",
                 "打开配置目录",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        private static extern int SHParseDisplayName(string pszName, IntPtr pbc, out IntPtr ppidl, uint sfgaoIn, out uint psfgaoOut);
+
+        [DllImport("shell32.dll")]
+        private static extern int SHOpenFolderAndSelectItems(IntPtr pidlFolder, uint cidl, IntPtr[]? apidl, uint dwFlags);
+
+        [DllImport("shell32.dll")]
+        private static extern void ILFree(IntPtr pidl);
+
+        /// <summary>
+        /// 让已在运行的资源管理器打开 directory，并在给了 file 时选中它（SHOpenFolderAndSelectItems）。
+        /// 不新起 explorer.exe 进程。成功返回 true。
+        /// </summary>
+        private static bool TryRevealInExplorer(string directory, string? file, out string? error)
+        {
+            error = null;
+            var folderPidl = IntPtr.Zero;
+            var filePidl = IntPtr.Zero;
+            try
+            {
+                var hr = SHParseDisplayName(directory, IntPtr.Zero, out folderPidl, 0, out _);
+                if (hr != 0 || folderPidl == IntPtr.Zero)
+                {
+                    error = "SHParseDisplayName(目录) HRESULT=0x" + hr.ToString("X8");
+                    return false;
+                }
+
+                IntPtr[]? childPidls = null;
+                uint count = 0;
+                if (file != null)
+                {
+                    var hrFile = SHParseDisplayName(file, IntPtr.Zero, out filePidl, 0, out _);
+                    if (hrFile == 0 && filePidl != IntPtr.Zero)
+                    {
+                        childPidls = new[] { filePidl };
+                        count = 1;
+                    }
+                }
+
+                var result = SHOpenFolderAndSelectItems(folderPidl, count, childPidls, 0);
+                if (result != 0)
+                {
+                    error = "SHOpenFolderAndSelectItems HRESULT=0x" + result.ToString("X8");
+                    return false;
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.GetType().Name + "：" + ex.Message;
+                return false;
+            }
+            finally
+            {
+                if (filePidl != IntPtr.Zero)
+                {
+                    ILFree(filePidl);
+                }
+
+                if (folderPidl != IntPtr.Zero)
+                {
+                    ILFree(folderPidl);
+                }
+            }
         }
 
         /// <summary>让 Shell 打开一个目录（内部走 ShellExecuteEx，不新建 explorer.exe 进程）。</summary>
@@ -1448,18 +1535,33 @@ namespace FtpJumperLite.Ui
             }
         }
 
+        /// <summary>
+        /// 直接起 explorer.exe。成功转交后会很快退出（退出码 0）；
+        /// 现场遇到过它起不来、以 0xC0000142 退出的情况 —— 那不算成功，要继续走后面的退路。
+        /// </summary>
         private static bool TryStartExplorer(string arguments, out string? error)
         {
             error = null;
             try
             {
-                using (Process.Start(new ProcessStartInfo
+                using (var process = Process.Start(new ProcessStartInfo
                 {
                     FileName = "explorer.exe",
                     Arguments = arguments,
                     UseShellExecute = true
                 }))
                 {
+                    if (process == null)
+                    {
+                        error = "Process.Start 返回 null";
+                        return false;
+                    }
+
+                    if (process.WaitForExit(1500) && process.ExitCode != 0)
+                    {
+                        error = "explorer.exe 退出码 0x" + process.ExitCode.ToString("X8");
+                        return false;
+                    }
                 }
 
                 return true;
