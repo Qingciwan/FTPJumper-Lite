@@ -44,6 +44,25 @@ namespace FtpJumperLite.Ui
         }
 
         /// <summary>
+        /// 给窗体套上主程序图标。
+        /// WinForms 的 Form 不设 Icon 时用的是**系统通用图标**，不是 exe 的图标 ——
+        /// 所以设置 / 新增科目 / 字体选择这些小窗口都要显式套一次，否则标题栏上是个白板。
+        /// </summary>
+        public static void ApplyTo(Form? form)
+        {
+            if (form == null)
+            {
+                return;
+            }
+
+            var icon = Value;
+            if (icon != null)
+            {
+                form.Icon = icon;
+            }
+        }
+
+        /// <summary>
         /// 读取指定 exe 内嵌图标中尽可能大的一帧；失败时退回 <see cref="Icon.ExtractAssociatedIcon"/>。
         /// 单独暴露出来便于单元测试（测试宿主自己的 exe 不是被测程序）。
         /// </summary>

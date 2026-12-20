@@ -147,11 +147,7 @@ namespace FtpJumperLite.Ui
             Text = WindowTitle;
             StartPosition = FormStartPosition.CenterScreen;
 
-            var appIcon = AppIcon.Value;
-            if (appIcon != null)
-            {
-                Icon = appIcon;
-            }
+            AppIcon.ApplyTo(this);
 
             _palette = ResolvePalette(out _isDark);
 
@@ -1309,7 +1305,7 @@ namespace FtpJumperLite.Ui
             return subject.Name + "\n" + subject.DisplayLine
                    + "\n将打开：" + url
                    + "\n凭据：" + (subject.IsInlineCredential)
-                   + (string.IsNullOrWhiteSpace(subject.LastSyncAt) ? "" : "\n最近打开：" + subject.LastSyncAt);
+                   ;
         }
 
         // ---------- 打开网址（lite 版核心行为） ----------

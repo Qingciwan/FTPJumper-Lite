@@ -57,6 +57,7 @@ namespace FtpJumperLite.Ui
             MinimizeBox = false;
             ShowInTaskbar = false;
             Text = existing == null ? "新增科目" : "编辑科目";
+            AppIcon.ApplyTo(this);
             BackColor = palette.FormBack;
             ForeColor = palette.TitleText;
             _dialogFont = (fonts ?? UiFontSet.Default).Create(10F);

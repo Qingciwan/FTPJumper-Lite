@@ -36,6 +36,7 @@ namespace FtpJumperLite.Ui
             MinimizeBox = false;
             ShowInTaskbar = false;
             Text = "选择字体文件";
+            AppIcon.ApplyTo(this);
             BackColor = palette.FormBack;
             ForeColor = palette.TitleText;
             Font = new Font("Microsoft YaHei UI", 10F);

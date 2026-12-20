@@ -50,6 +50,7 @@ namespace FtpJumperLite.Ui
             MinimizeBox = false;
             ShowInTaskbar = false;
             Text = "设置";
+            AppIcon.ApplyTo(this);
             BackColor = palette.FormBack;
             ForeColor = palette.TitleText;
             _dialogFont = fonts.Create(10F);
