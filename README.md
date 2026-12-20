@@ -16,6 +16,7 @@
 2. 单击某个科目 → 程序立刻拼出该科目的 `ftp://` 网址并交给**文件资源管理器**打开，
    直接浏览远端目录，不产生任何本地副本。
 3. 修改配置：点底部「打开配置目录」→ 用记事本编辑 `subjects.json` → 保存 → 回程序点「刷新配置」。
+   （也可以不碰 JSON：右上角「＋」新增科目、在某科上**右键** → 编辑 / 删除；设置窗口里能改主题、字号、界面字体与启动位置。）
 
 状态栏会显示本次打开的脱敏网址（密码显示为 `***`）。
 
@@ -44,7 +45,10 @@
 
 要点：
 
-- 添加科目 = 整段复制一个 `{...}` 并修改；删除科目 = 删掉对应条目；界面**不提供**增删改入口。
+- 添加 / 修改 / 删除科目，两条路都行：
+  - **用界面**：右上角「＋」新增；在某个科目上**右键** → 「编辑此科目…」/「删除此科目…」。保存前会整份校验，
+    通过才原子写回本文件（写回前留一份 `subjects.json.bak`）。
+  - **直接改本文件**：整段复制一个 `{...}` 并修改；删除就是删掉对应条目。改完回程序点「刷新配置」。
 - `remotePath`：**可以留空**（写成 `""`、只写空格、或整段省略该字段），三种都等价于 **FTP 站点根目录 `/`**，
   网址就是 `ftp://账号:密码@主机[:端口]/`；若服务器把账号限制在家目录，看到的即为该账号的家目录。
   非空时必须是绝对路径（以 `/` 开头，如 `/pub/语文`），且不允许 `..`——写成 `pub/yuwen` 会在「刷新配置」时被拒。
@@ -94,24 +98,25 @@
 
 ### 尺寸与字号
 
-- 界面是单列科目列表（默认正好 10 行），**默认窗口更高**：高度取满屏幕可用高度（留 40 逻辑像素），
-  宽度按高度约 0.72 取，并夹在 430~760 逻辑像素之间。
-- **科目名居中**：每行按钮 `TextAlign = MiddleCenter`，两行文本（科目名 + 主机·远端路径）水平且垂直居中。
+- 界面是单列科目**卡片**列表（默认最多 10 行，由自绘控件 `SubjectListControl` 绘制）：**默认窗口更高**——高度取满屏幕可用高度
+  （留 40 逻辑像素），宽度按高度约 **0.58** 取，并夹在 **430~620** 逻辑像素之间。
+- **科目名居中**：每张卡片两行文本（科目名 + 主机·远端路径）水平且垂直居中，左侧一条强调色色条，可选底纹。
 - **所有尺寸常量都是“96 DPI 逻辑像素”**，使用前一律经 `Scale()` 按当前 DPI 换算。字号是“点”（随 DPI 放大），
   常量若不同步放大就会出现“字变大了、行高没变”，布局必错。
-- **字号按真实测量选取**：从 17pt 起每 0.5pt 递减，直到两行加粗中文真正放得下；
-  另留 8 逻辑像素安全余量（主题按钮的文字区在 `Padding` 之外还有内缩，卡边界会把第二行裁掉）。
+- **字号按真实测量选取**：在 **12~15pt** 之间按 0.5pt 递减试算，直到两行加粗中文真正放得下；
+  另留 8 逻辑像素安全余量（卡片的文字区在 `Padding` 之外还有内缩，卡边界会把第二行裁掉）。
 
-### 三条结构性的“防重排”约束
+### 科目列表是自绘控件（`SubjectListControl`）
 
-`TableLayoutPanel` 在行高小于控件最小高度时会**自行重排**，把多余空间塞给最后一行——高 DPI 下的错位就是这么来的。
-因此布局上有三条硬约束（都有回归测试守着）：
+早期版本用 `TableLayoutPanel` + 每行一个 `Button`，高 DPI 下会自行重排（行被拉高/压扁、首行被 AutoScroll 滚出去）。
+现在整块列表由 `SubjectListControl` 自己画，**没有子控件、没有 AutoScroll**：
 
-1. **行高永不小于内容所需**：内容下限 = 最大字号下限下测得的两行文本高 + 按钮内边距 + 安全余量 + 行间距，行高取 `max(计算值, 内容下限)`。
-2. **末尾永远保留一个吸收行**：即使科目超过一屏（滚动）也保留，剩余像素只进吸收行，绝不拉伸某个科目行。
-3. **列宽固定 100%**：`_root` 与科目表都显式加 `ColumnStyle(Percent, 100)`。
-   不设列样式时列会按内容 AutoSize，被按钮文字撑得比窗口还宽 → 整行向右溢出、左右留白不对称（就是“不居中”）。
-   同时每行文字按**像素宽度**截断（超出加省略号），保证文本既不换行也不超宽。
+- 行高在 **64~152** 逻辑像素之间（默认 92，最多 10 行）；放得下就均分可用高度，**不产生滚动范围**；
+  放不下时按内容下限（两行文本 + 卡片内边距 + 安全余量）滚动，右侧一条 6px 的自绘滚动条（可拖动，也支持滚轮）。
+- 行高随 DPI 与全局字号（`fontScale`）缩放；**字号按行高实测选取**（12~15pt），随行高单调不减；
+  任何行高下两行中文都不被裁切（放不下时按像素宽度加省略号）。
+- 键盘：↑↓ / Home / End / PageUp / PageDown / Enter / Space；**右键**：编辑 / 删除 / 新增科目 / 打开配置目录。
+- 回归测试守着：10 行放得下时不得有滚动条、首行不得被裁；内容超出时可滚到底、当前行会被夹在有效范围。
 
 ### 实测环境与结论
 
@@ -120,7 +125,8 @@
 | 分辨率 / 缩放 | 1920×1080 / **175%**（`GetDpiForSystem()=168`） |
 | 感知进程看到的桌面 | 1920×1080，可用区 1920×1010 |
 | 非感知进程看到的桌面 | 1097×617（被虚拟化，**测不到真实问题**） |
-| 程序内实测 | `scale=1.75`、窗口 823×940、科目表 763×718 |
+
+> 这张表是 0.1.x 早期在 175% 教室一体机上的实测记录；窗口的具体尺寸后来调整过，以上面「尺寸与字号」为准。
 
 两个踩过的坑，改代码前务必知道：
 
@@ -151,6 +157,12 @@
     "light":  { },          // 覆盖内置浅色的任意键（颜色写成 "#RRGGBB" 或色名）
     "dark":   { },          // 覆盖内置深色的任意键
     "custom": { }           // 自定义主题：只写一侧，另一侧自动推导
+  },
+  "window": {
+    "placement": "center",  // center 主屏居中（默认）| remember 记住上次位置 | manual 用 x/y
+    "x": 0, "y": 0,         // 逻辑像素；manual 时生效，remember 时程序自动写回
+    "rememberSize": false,  // remember 时是否连窗口大小一起记住
+    "width": 0, "height": 0 // 记住的宽高（逻辑像素；rememberSize=true 时才用）
   }
 }
 ```
@@ -165,6 +177,20 @@
 - **深色覆盖范围**：主窗体、科目卡片、自绘滚动条、底栏按钮、状态栏，以及标题栏
   （`DwmSetWindowAttribute`，Win10 2004+/Win11；老系统自动跳过）。
   消息弹窗与 tooltip 仍是系统外观。
+- **启动位置**（`window` 段）：`placement` 三选一 —— `center`（默认，主屏工作区居中）/ `remember`
+  （关闭时把当前位置写回 `x`、`y`；`rememberSize=true` 时连 `width`/`height` 一起写回）/ `manual`（用给定的 `x`、`y`）。
+  坐标是**逻辑像素**（175% 缩放下 100 = 屏幕上 175 物理像素），可以是负数（副屏在主屏左侧）。
+  无论哪种模式，窗口都会被**夹进它所在屏幕的工作区**：坐标来自已拔掉的副屏、或窗口比屏幕还大，都会自动收回来。
+  设置窗口里的「启动位置」也能改这三档和 x/y。
+- **写坏了的 settings.json 不会让整份设置失效**：单个字段类型写错（例如把 `palette.custom` 写成了字符串）
+  只跳过那一项，其余设置照常生效（日志里有提示）；语法坏到读不出来的文件会提示读取失败，
+  但**不会**把界面重置成默认值，也**不会**改写文件。
+
+### 单实例（同一份配置只开一个窗口）
+
+- 同一**数据目录**（同一个 `subjects.json` 所在目录）只允许一个窗口。再双击一次 exe，
+  只会把已有窗口**提到前台**，然后新进程自己退出 —— 日志里会写一行 `已有实例在运行（PID …，已切到前台），本次启动退出。`
+- 用 `--cfg` 指向**不同**数据目录时仍可各开一个（方便调试）；`--selfcheck` / `--url` 不受这个限制，随时能跑。
 
 ### 界面字体（含未安装的字体）
 
@@ -198,25 +224,34 @@
 ├─ FtpJumperLite.sln              # 解决方案（可整体拷贝本文件夹后独立编译）
 ├─ Directory.Build.props          # 编译约定（TreatWarningsAsErrors、nullable 等）
 ├─ subjects.json                  # 配置示例（随 exe 同目录，明文）
+├─ settings.json                  # 外观/启动位置 的默认占位（主题、字号、字体、调色板、window）
 ├─ LICENSE.txt                    # 许可协议（CC BY-NC-SA 4.0，含署名栏）
 ├─ THIRD-PARTY-NOTICES.txt        # 第三方组件声明（Newtonsoft.Json 等）
 ├─ build.ps1                      # 一键 restore + build + test + selfcheck
 ├─ publish.ps1                    # 打包到 release\ （教室一体机拷贝用）
-├─ Report1.ico                    # 图标（32bpp，16/24/32/48/64/72/96/128/256；仓库自带，保证独立可编译）
+├─ Report1.ico                    # 图标（Rainbow Edition；16/24/32/48/64/128/256 七帧；仓库自带，保证独立可编译）
 ├─ src/FtpJumperLite/
 │   ├─ Program.cs                 # 入口：界面 / --selfcheck / --url；启动时把显示环境写入日志
 │   ├─ App.config                 # 只放 supportedRuntime（**切勿**加 DpiAwareness，见第 3 节）
 │   ├─ app.manifest               # DPI 感知（PerMonitorV2）+ Win10/11 兼容
-│   ├─ Models/Subject.cs, AppConfig.cs
+│   ├─ Models/Subject.cs, AppConfig.cs, UiSettings.cs, SubjectStyles.cs
 │   ├─ Services/
 │   │   ├─ FtpUrlBuilder.cs       # ★ lite 核心：把科目配置拼成 ftp:// 网址
 │   │   ├─ FtpUrlLauncher.cs      # ★ lite 核心：写死用 explorer.exe 打开，失败才退回系统处理器
 │   │   ├─ ShellLauncher.cs       # 用指定程序打开网址（不经过 URL 协议关联）
 │   │   ├─ FtpUrlDiagnostics.cs   # --url 诊断（默认只打印脱敏网址）
-│   │   ├─ ConfigStore.cs         # subjects.json 读写/校验
+│   │   ├─ ConfigStore.cs         # subjects.json 读写/校验（含 TryAdd/TryUpdate/TryDeleteSubject）
+│   │   ├─ SettingsStore.cs       # settings.json 读写（缺失=默认；坏字段跳过；原子写回 + .bak）
+│   │   ├─ SingleInstance.cs      # 单实例互斥量 + 激活已有窗口
 │   │   ├─ AppPaths.cs, AppLogger.cs, SelfCheck.cs
-│   └─ Ui/MainForm.cs, AppIcon.cs # 界面：单列 10 行、底部三按钮、高分屏字号自适应 + 防重排约束
-├─ tests/FtpJumperLite.Tests/             # xUnit：网址拼装 / 配置 / 窗体布局 / 端到端
+│   └─ Ui/
+│       ├─ MainForm.cs            # 主窗体：单列列表、底部三按钮、窗口定位、设置热重载
+│       ├─ SubjectListControl.cs  # 自绘科目列表（卡片/滚动条/键盘/右键）
+│       ├─ SettingsForm.cs, SubjectEditorForm.cs, FontPickerForm.cs   # 设置 / 新增编辑科目 / 字体选择
+│       ├─ UiFontSet.cs, UiTextMetrics.cs   # 界面字体（含未安装字体）/ 文字量测与对话框宽度自适应
+│       ├─ UiPalette.cs, ThemeResolver.cs, ThemeDeriver.cs, ColorText.cs   # 主题解析与浅深推导
+│       ├─ Win11Button.cs, WindowPlacement.cs, AppIcon.cs
+├─ tests/FtpJumperLite.Tests/             # xUnit：网址拼装 / 配置 / 主题 / 字体 / 窗体布局 / 窗口位置 / 单实例
 ├─ tests/FtpJumperLite.TestFtpServer/     # 类库：MiniFtpServer（真实 TCP 的极简 FTP 服务端）
 ├─ tests/DpiProbe/                        # 可运行：DpiProbe.exe [aware]（报告真实分辨率/缩放/DPI 视角）
 └─ tools/
@@ -253,9 +288,11 @@ powershell -ExecutionPolicy Bypass -File .\publish.ps1
 - 本机无 .NET SDK 时，先从 https://aka.ms/dotnet/download 安装 .NET 8 SDK（x64）。
 - `build.ps1` 用 `-p:UseSharedCompilation=false`，避免 csc 编译器服务器在受限环境里被取消（MSB5021）。
 - 若 `.packages\` 存在，脚本会把 NuGet 包目录指向它，构建可离线/自包含（该目录不入库）。
-- 图标：`Report1.ico`（32bpp，16/24/32/48/64/72/96/128/256 九个尺寸）经 `<ApplicationIcon>` 嵌入 exe，
-  并由 `Ui/AppIcon.cs` 赋给各窗体，保证资源管理器、标题栏、任务栏与 Alt+Tab 显示一致
+- 图标：`Report1.ico`（Rainbow Edition；16/24/32/48/64/128/256 七帧）经 `<ApplicationIcon>` 嵌入 exe，
+  并由 `Ui/AppIcon.ApplyTo(窗体)` 赋给**主窗体与三个对话框**（设置 / 新增科目 / 字体选择器），
+  保证资源管理器、标题栏、任务栏与 Alt+Tab 显示一致
   （主程序 `RE-FTPJumperLite.exe` 与本地测试服务器 `FtpLiteTestServer.exe` 都已应用）。
+  - WinForms 的 `Form` 不设 `Icon` 时用的是**系统通用图标**（不是 exe 的图标），所以每个对话框都要显式套一次。
   - `AppIcon` 用 Win32 `PrivateExtractIcons` 取**最大的一帧（256）**再交给系统缩放：
     `Icon.ExtractAssociatedIcon` 只能拿到 32×32，在 2K@200% 下标题栏/任务栏会发虚；
     而 `new Icon(exe路径, 宽, 高)` 对 exe **一律抛异常**（只对 .ico 有效），
@@ -272,7 +309,7 @@ RE-FTPJumperLite.exe --url [科目id或名称] [--show-password] [--open] [--cfg
 
 `--url` 打印该科目将打开的完整字段（主机/端口/用户名/远端路径/凭据方式）与网址：
 默认脱敏（`ftp://user:***@host/path/`），加 `--show-password` 才打印明文，加 `--open` 直接用文件资源管理器打开。
-退出码：`0` 通过；`2` 打开/网址问题；`3` 配置或参数问题。
+退出码：`0` 通过；`2` 打开/网址问题；`3` 配置或参数问题（`--selfcheck` 的 `2` 表示配置解析/校验失败、`3` 表示用法错误）。
 
 ### 本地测试环境（没有真实 FTP 服务时）
 
@@ -288,31 +325,35 @@ RE-FTPJumperLite.exe --url [科目id或名称] [--show-password] [--open] [--cfg
 启动后按屏幕提示把示例科目粘进 `subjects.json`（`host` 填 `127.0.0.1`，端口与之一致），
 回程序点「刷新配置」，再单击该科目即可验证「拼网址 → 交给系统 → 浏览远端」。
 
-### 测试覆盖（82 项全绿）
+### 测试覆盖（123 项全绿）
 
-- 布局（**在真实 DPI 下运行**：测试线程显式声明 PerMonitorV2，本机即 1.75×）：
-  - 5 种科目数（2/9/10/11/12）× 6 种窗口尺寸（含“不设尺寸 = 启动默认”）下：
-    所有科目行等高、左右留白对称、行宽+留白=表格客户区宽、**每行都装得下自己的两行文本**。
-  - 行高与 DPI **等比**（`ComputeRowHeightPx` 在 1.0/1.5/2.0 下的比例关系），内容下限优先于夹紧值，
-    11 个科目时行高与 10 个科目一致（不会因为多一行而变矮）。
-  - 尺寸扫描：9 种宽度 × 10 种高度 × {2, 11} 科目，全面扫“行高不一致 / 留白不对称”。
-- 图标：从构建产物 `RE-FTPJumperLite.exe` 中能取到 ≥48px 的大尺寸帧（高分屏用），非法路径返回 null。
+（`*.cs` 里 `[Fact]/[Theory]` 共 96 个；`Theory` 展开后为 123 个用例。用仓库内的 `TestRun.exe` 实测计数。）
 
-- 网址拼装：默认端口省略、非默认端口、中文/空格路径、`..`/冗余斜杠归一化、特殊字符与中文密码转义、
-  IPv6 方括号（含已带括号/括号不匹配）、`prompt` 模式不带凭据、匿名账号、脱敏只隐藏密码、
-  非法主机报错、生成结果能被 `System.Uri` 解析回来、空网址被启动器拒绝、
-  **`remotePath` 留空/纯空格/省略/`/` 都等价于站点根目录**。
-- 配置：缺失文件自动建示例、非法 JSON/缺字段/重复 id/非法 host/非法 credentialMode/非法 remotePath 的中文报错、
-  **含历史字段（localDir/passive/encoding/timeoutSec/syncMode）的旧配置可直接加载**、写回保留明文密码并丢弃无用字段。
-- 端到端：起真实 TCP 的 MiniFtpServer，用 `System.Uri` 解析程序拼出的网址，拿其中的主机/端口/凭据/路径
-  完成 `USER/PASS/PASV/MLSD`，并断言列出的中文文件名正确。
-- 窗体布局回归（在 740×1000 / 697×680 / 660×620 / 470×520 四种尺寸下逐项校验）：
-  底部三个按钮完整落在客户区内且不重叠；单列 10 行要么精确填满、要么按 64px 下限滚动；
-  科目名块水平居中、两行文本不被裁切；字号表随行高单调递增且任何行高下都放得下。
-- 个性化（`ThemeTests`）：颜色/纹理写法的规范化与拒绝规则、主题推导（浅→深/深→浅都在各自明度区间、
-  强调色保留色相、正文对比度 ≥ 4.5:1）、主题模式选择（system/light/dark/custom）、
-  `settings.json` 往返与坏值收敛、`subjects.json` 外观字段写错时"置空但不影响加载"。
-- 布局核对工具：`tools\UiShot\UiShot.exe <配置> <宽> <高> <输出.png>` 可按任意尺寸渲染主窗体截图
+- **网址拼装**（`FtpUrlBuilderTests`）：默认端口省略、非默认端口、中文/空格路径、`..`/冗余斜杠归一化、
+  特殊字符与中文密码转义、IPv6 方括号（含已带括号/括号不匹配）、`prompt` 模式不带凭据、匿名账号、
+  脱敏只隐藏密码、非法主机报错、生成结果能被 `System.Uri` 解析回来、空网址被启动器拒绝、
+  `remotePath` 留空/纯空格/省略/`/` 都等价于站点根目录。
+- **端到端**（`FtpUrlIntegrationTests`）：起真实 TCP 的 MiniFtpServer，用 `System.Uri` 解析程序拼出的网址，
+  拿其中的主机/端口/凭据/路径完成 `USER/PASS/PASV/MLSD`，并断言列出的中文文件名正确。
+- **配置**（`ConfigStoreTests`）：缺失文件自动建示例、非法 JSON/缺字段/重复 id/非法 host/非法 credentialMode/
+  非法 remotePath 的中文报错、含历史字段（localDir/passive/encoding/timeoutSec/syncMode）的旧配置可直接加载、
+  写回保留明文密码并丢弃无用字段、新增/修改/删除科目（`TryAddSubject` / `TryUpdateSubject` / `TryDeleteSubject`，
+  删光会被拦）。
+- **窗体布局**（`MainFormLayoutTests`，STA 线程真实建窗体）：底部三个按钮与 10 行是否放得下、行高随 DPI 与字号、
+  放得下时不得有滚动条且首行不得被裁、滚动/命中测试、空列表安全、双击只激活一次、1 秒内重复打开去重、
+  启动配置坏掉不阻塞构造、头部「＋」/齿轮的配色与字号缩放、**右键菜单关闭后不被释放且复用同一实例**、
+  构建产物的版本号与产品名、图标能取到 ≥48px 的大帧。
+- **个性化**（`ThemeTests`）：颜色/纹理写法规范化与拒绝规则、主题推导（浅→深/深→浅都在各自明度区间、
+  强调色保留色相、正文对比度 ≥ 4.5:1）、主题模式选择（system/light/dark/custom）、`settings.json` 往返与坏值收敛、
+  **坏 palette 只跳过该字段**、**语法坏掉的文件仍报错**、`subjects.json` 外观字段写错时「置空但不影响加载」、
+  深色自定义未写的键取深色默认值。
+- **界面字体**（`UiFontTests`）：私有字体加载/回退、相对路径解析、settings 往返、主窗体应用字体与热重载、
+  两个小窗口的标签随字体长高不裁字、行距按实际标签高度、自定义字体下的控件宽度、
+  `ValidateFontFile`（真实字体/.ttc 放行、垃圾/截断拒绝）、字体选择器（只列字体、确定按钮可用状态）、
+  科目区在只换字体家族时也会重建字体。
+- **窗口位置与单实例**（`WindowPlacementTests`）：center / remember / manual、副屏、夹紧到工作区、DPI 换算、
+  超大窗口缩小、remember 无坐标退回居中、`window` 段往返与 Normalize、互斥量同名互斥/不同目录可并存/释放后可再取。
+- **布局核对工具**：`tools\UiShot\UiShot.exe <配置> <宽> <高> <输出.png>` 可按任意尺寸渲染主窗体截图
   （本机 DPI 改不了时，用 2K@200% 的逻辑尺寸 697×680 渲染即可核对）。
 
 > 已实测确认：`explorer.exe "ftp://class:123456@127.0.0.1:2121/"` 打开资源管理器并列出远端中文目录，
