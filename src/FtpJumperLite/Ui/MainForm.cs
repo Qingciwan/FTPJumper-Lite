@@ -1397,42 +1397,35 @@ namespace FtpJumperLite.Ui
             var file = File.Exists(_configPath) ? _configPath : null;
             var tried = new StringBuilder();
 
-            // 1) SHOpenFolderAndSelectItems：「在文件夹中显示」的标准 API。请**已在运行**的资源管理器
-            //    打开目录并选中配置文件 —— 不新起 explorer.exe 进程，也不经过 ShellExecute 的文件关联。
+            // 1) 首选：**普通** explorer.exe "<目录>"（不带 /select）。
+            //    本机实测：带 /select 的那种启动方式会被注入的第三方 DLL 搞成 0xC0000142
+            //    （DLL 初始化失败）；普通启动则能让已在运行的资源管理器把窗口开出来。
+            //    代价：不能在资源管理器里顺手选中 subjects.json —— 所以不再用 /select。
+            if (TryStartExplorer("\"" + dir + "\"", out var explorerError))
+            {
+                LogOpenedConfigDirectory("explorer.exe <目录>", dir, tried);
+                return;
+            }
+
+            tried.Append("explorer.exe <目录>=").Append(explorerError).Append("；");
+
+            // 2) 退路：SHOpenFolderAndSelectItems：「在文件夹中显示」的标准 API（交给已在运行的资源管理器）。
             if (TryRevealInExplorer(dir, file, out var revealError))
             {
-                AppLogger.Info("打开配置目录：SHOpenFolderAndSelectItems 成功 → " + dir);
+                LogOpenedConfigDirectory("SHOpenFolderAndSelectItems", dir, tried);
                 return;
             }
 
             tried.Append("SHOpenFolderAndSelectItems=").Append(revealError).Append("；");
 
-            // 2) ShellExecuteEx 打开目录（同样不新建进程）。
+            // 3) 退路：ShellExecuteEx 打开目录。
             if (TryOpenWithShell(dir, out var shellError))
             {
-                AppLogger.Info("打开配置目录：ShellExecute 成功 → " + dir);
+                LogOpenedConfigDirectory("ShellExecute", dir, tried);
                 return;
             }
 
-            tried.Append("ShellExecute=").Append(shellError).Append("；");
-
-            // 3) 最后才直接起 explorer.exe（部分机器上它会以 0xC0000142 退出，所以要看退出码）。
-            string? selectError = null;
-            if (file != null && TryStartExplorer("/select,\"" + file + "\"", out selectError))
-            {
-                AppLogger.Info("打开配置目录：explorer.exe /select 成功 → " + dir);
-                return;
-            }
-
-            tried.Append("explorer /select=").Append(selectError).Append("；");
-
-            if (TryStartExplorer("\"" + dir + "\"", out var plainError))
-            {
-                AppLogger.Info("打开配置目录：explorer.exe 成功 → " + dir);
-                return;
-            }
-
-            tried.Append("explorer=").Append(plainError);
+            tried.Append("ShellExecute=").Append(shellError);
 
             AppLogger.Warn("打开配置目录失败：" + dir + "；" + tried);
             MessageBox.Show(
@@ -1441,6 +1434,13 @@ namespace FtpJumperLite.Ui
                 "打开配置目录",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
+        }
+
+        /// <summary>成功打开目录时记一行日志；顺带把之前失败步骤的原因也写进去（排障用）。</summary>
+        private static void LogOpenedConfigDirectory(string how, string dir, StringBuilder earlierFailures)
+        {
+            AppLogger.Info("打开配置目录：" + how + " 成功 → " + dir
+                           + (earlierFailures.Length > 0 ? "（之前步骤失败：" + earlierFailures + "）" : string.Empty));
         }
 
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]

@@ -18,7 +18,7 @@
     <Version>0.1.2.0</Version>
     <AssemblyVersion>0.1.2.0</AssemblyVersion>
     <FileVersion>0.1.2.0</FileVersion>
-    <InformationalVersion>0.1.2-rc1</InformationalVersion>
+    <InformationalVersion>0.1.2-rc2</InformationalVersion>
     <!-- 不要在"产品版本"后面拼 git 提交哈希：老师看到的应当是干净的四段版本号。 -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
