@@ -179,5 +179,21 @@ namespace FtpJumperLite.Tests
             Assert.False(opened);
             Assert.Contains("网址为空", error);
         }
+
+        [Theory]
+        [InlineData("ftp://user@host/pub/", true)]
+        [InlineData("FTP://host/", true)]
+        [InlineData("ftp://%E8%AF%AD%E6%96%87:pass@10.0.0.1:2121/pub/yuwen/", true)]
+        [InlineData("file:///C:/Users/teacher/Documents", false)]
+        [InlineData("https://example.com/", false)]
+        [InlineData("about:blank", false)]
+        [InlineData("", false)]
+        [InlineData(null, false)]
+        public void Launcher_ReusesOnlyExplorerWindowsThatAreStillOnFtp(string? locationUrl, bool expected)
+        {
+            // 复用窗口只针对"还停在 ftp: 位置"的资源管理器窗口；
+            // 用户把它导航到本地文件夹/网站后，就不能再拿它来导航了（否则会劫持用户的窗口）。
+            Assert.Equal(expected, FtpUrlLauncher.IsReusableFtpLocation(locationUrl));
+        }
     }
 }
