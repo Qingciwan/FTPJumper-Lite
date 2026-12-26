@@ -1,7 +1,11 @@
 using System;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
+using System.Windows.Forms;
 using FtpJumperLite.Services;
 using FtpJumperLite.Ui;
 using Xunit;
@@ -125,5 +129,166 @@ namespace FtpJumperLite.Tests
 
             Assert.Null(failure);
         }
+
+        [Fact]
+        public void Win11Button_GlassBackdrop_SwitchesBackgroundAndFollowsPalette()
+        {
+            Exception? failure = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    using (var button = new Win11Button())
+                    {
+                        Assert.False(button.GlassBackdrop);
+
+                        // 毛玻璃模式：按钮底色透明（不再自己刷 FormBack），圆角外由父容器透出玻璃。
+                        button.GlassBackdrop = true;
+                        Assert.Equal(Color.Transparent.ToArgb(), button.BackColor.ToArgb());
+
+                        // 换主题/换调色板（MainForm 会给按钮重新赋 Palette）时仍保持透明。
+                        button.Palette = UiPalette.Dark();
+                        Assert.Equal(Color.Transparent.ToArgb(), button.BackColor.ToArgb());
+
+                        // 关掉毛玻璃：恢复当前调色板的 FormBack。
+                        button.GlassBackdrop = false;
+                        Assert.Equal(UiPalette.Dark().FormBack.ToArgb(), button.BackColor.ToArgb());
+
+                        // 再次打开时照样透明。
+                        button.GlassBackdrop = true;
+                        Assert.Equal(Color.Transparent.ToArgb(), button.BackColor.ToArgb());
+                    }
+                }
+                catch (Exception ex)
+                {
+                    failure = ex;
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+
+            Assert.Null(failure);
+        }
+
+        [Fact]
+        public void Win11Button_OnPaint_GlassBackdrop_LeavesCornerAlphaZero()
+        {
+            // 亚克力能否透出来，取决于缓冲里圆角外像素的 alpha：
+            // 普通模式整个矩形都是不透明 FormBack（alpha 255）；
+            // 毛玻璃模式圆角外必须保持 alpha=0（DWM 只在 alpha=0 的像素上显示亚克力），
+            // 圆角里面仍是正常的不透明填充。
+            // 用 DIB section（与 WinForms 双缓冲缓冲区的形式一致）检查 alpha 字节；GDI+ 的 Bitmap 会把
+            // GetHdc 期间的 GDI 写入按 GDI+ 规则合并回来，不适合验证这一点。
+            Exception? failure = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    using (var button = new Win11Button())
+                    {
+                        const int width = 120;
+                        const int height = 40;
+                        button.Size = new Size(width, height);
+                        button.Palette = UiPalette.Dark();
+                        var onPaint = typeof(Win11Button).GetMethod(
+                            "OnPaint",
+                            BindingFlags.Instance | BindingFlags.NonPublic);
+                        Assert.NotNull(onPaint);
+
+                        var dc = CreateCompatibleDC(IntPtr.Zero);
+                        Assert.NotEqual(IntPtr.Zero, dc);
+                        var header = new BitmapInfoHeader
+                        {
+                            biSize = (uint)Marshal.SizeOf(typeof(BitmapInfoHeader)),
+                            biWidth = width,
+                            biHeight = -height, // 自顶向下，方便按行读
+                            biPlanes = 1,
+                            biBitCount = 32
+                        };
+                        IntPtr bits;
+                        var dib = CreateDIBSection(dc, ref header, 0, out bits, IntPtr.Zero, 0);
+                        Assert.NotEqual(IntPtr.Zero, dib);
+                        Assert.NotEqual(IntPtr.Zero, bits);
+                        var oldObject = SelectObject(dc, dib);
+                        try
+                        {
+                            // 普通模式：整块不透明。
+                            using (var g = Graphics.FromHdc(dc))
+                            {
+                                onPaint.Invoke(button, new object[] { new PaintEventArgs(g, new Rectangle(0, 0, width, height)) });
+                            }
+
+                            Assert.Equal(255, ReadAlpha(bits, width, 0, 0));
+
+                            button.GlassBackdrop = true;
+                            using (var g = Graphics.FromHdc(dc))
+                            {
+                                onPaint.Invoke(button, new object[] { new PaintEventArgs(g, new Rectangle(0, 0, width, height)) });
+                            }
+
+                            // 左上角在圆角路径之外：alpha 必须是 0（GDI+ 清底/父容器重绘会给 255，导致深色方块角）。
+                            Assert.Equal(0, ReadAlpha(bits, width, 0, 0));
+                            // 圆角内部是正常的不透明填充。
+                            Assert.Equal(255, ReadAlpha(bits, width, 60, 20));
+                            Assert.Equal(unchecked((int)0xFF000000) | (UiPalette.Dark().CardBack.R << 16)
+                                         | (UiPalette.Dark().CardBack.G << 8) | UiPalette.Dark().CardBack.B,
+                                Marshal.ReadInt32(bits, ((20 * width) + 60) * 4));
+                        }
+                        finally
+                        {
+                            SelectObject(dc, oldObject);
+                            DeleteObject(dib);
+                            DeleteDC(dc);
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    failure = ex;
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+
+            Assert.Null(failure);
+        }
+
+        private static int ReadAlpha(IntPtr bits, int width, int x, int y)
+        {
+            return (Marshal.ReadInt32(bits, ((y * width) + x) * 4) >> 24) & 0xFF;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BitmapInfoHeader
+        {
+            public uint biSize;
+            public int biWidth;
+            public int biHeight;
+            public ushort biPlanes;
+            public ushort biBitCount;
+            public uint biCompression;
+            public uint biSizeImage;
+            public int biXPelsPerMeter;
+            public int biYPelsPerMeter;
+            public uint biClrUsed;
+            public uint biClrImportant;
+        }
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateDIBSection(IntPtr hdc, ref BitmapInfoHeader header, uint usage, out IntPtr bits, IntPtr section, uint offset);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteObject(IntPtr obj);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteDC(IntPtr hdc);
     }
 }

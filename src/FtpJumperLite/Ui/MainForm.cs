@@ -727,6 +727,7 @@ namespace FtpJumperLite.Ui
                                 _subjectList.GlassBackdrop = true;
                             }
 
+                            SetButtonGlassBackdrop(true);
                             AppLogger.Info("主窗体亚克力已启用：tint=#" + _palette.FormBack.R.ToString("X2")
                                            + _palette.FormBack.G.ToString("X2") + _palette.FormBack.B.ToString("X2"));
                             return;
@@ -745,6 +746,7 @@ namespace FtpJumperLite.Ui
                     _subjectList.GlassBackdrop = false;
                 }
 
+                SetButtonGlassBackdrop(false);
                 AppLogger.Info("主窗体亚克力已关闭，恢复纯色。");
             }
 
@@ -755,6 +757,21 @@ namespace FtpJumperLite.Ui
             }
 
             _lastBackdropNote = note;
+        }
+
+        /// <summary>
+        /// 亚克力开关切换时，主窗体上的所有 Win11Button（顶部「＋」/齿轮、底部三个）一起透底 / 恢复纯色。
+        /// 漏掉任何一个都会在圆角外留下一圈深色方块（它自己刷的 FormBack 吃不到亚克力）。
+        /// </summary>
+        private void SetButtonGlassBackdrop(bool enabled)
+        {
+            foreach (var button in new[] { _addSubjectButton, _gear, _btnRefresh, _btnOpenConfig, _btnQuit })
+            {
+                if (button != null)
+                {
+                    button.GlassBackdrop = enabled;
+                }
+            }
         }
 
         /// <summary>监视 settings.json：外部编辑保存后自动重新加载（连发事件用计时器合并）。</summary>

@@ -334,9 +334,9 @@ RE-FTPJumperLite.exe --url [科目id或名称] [--show-password] [--open] [--cfg
 启动后按屏幕提示把示例科目粘进 `subjects.json`（`host` 填 `127.0.0.1`，端口与之一致），
 回程序点「刷新配置」，再单击该科目即可验证「拼网址 → 交给系统 → 浏览远端」。
 
-### 测试覆盖（139 项全绿）
+### 测试覆盖（141 项全绿）
 
-（`*.cs` 里 `[Fact]/[Theory]` 共 104 个（94 Fact + 10 Theory）；`Theory` 展开后为 139 个用例。）
+（`*.cs` 里 `[Fact]/[Theory]` 共 106 个（96 Fact + 10 Theory）；`Theory` 展开后为 141 个用例。）
 
 - **网址拼装**（`FtpUrlBuilderTests`）：默认端口省略、非默认端口、中文/空格路径、`..`/冗余斜杠归一化、
   特殊字符与中文密码转义、IPv6 方括号（含已带括号/括号不匹配）、`prompt` 模式不带凭据、匿名账号、
@@ -358,7 +358,8 @@ RE-FTPJumperLite.exe --url [科目id或名称] [--show-password] [--open] [--cfg
   深色自定义未写的键取深色默认值、**`palette.custom` 只在 `theme: "custom"` 时生效**（`light`/`dark`/`system`
   只叠加同侧的 `palette.light`/`palette.dark`）、算出来的 `IsEmpty` 不会被写回 `settings.json`。
 - **亚克力毛玻璃**（`AcrylicTests`）：`0xAABBGGRR` 颜色打包、`acrylic` 默认 false 且 `settings.json` 往返、
-  无效窗口句柄被拒绝、`GlassBackdrop` 切换列表底色并跟随调色板。
+  无效窗口句柄被拒绝、`GlassBackdrop` 切换列表底色并跟随调色板、
+  **按钮的毛玻璃模式在圆角外留 alpha=0**（透出玻璃）而圆角内仍是不透明填充。
 - **界面字体**（`UiFontTests`）：私有字体加载/回退、相对路径解析、settings 往返、主窗体应用字体与热重载、
   两个小窗口的标签随字体长高不裁字、行距按实际标签高度、自定义字体下的控件宽度、
   `ValidateFontFile`（真实字体/.ttc 放行、垃圾/截断拒绝）、字体选择器（只列字体、确定按钮可用状态）、
