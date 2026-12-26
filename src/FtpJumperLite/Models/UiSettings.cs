@@ -35,6 +35,13 @@ namespace FtpJumperLite.Models
         [JsonProperty("fontFile")]
         public string? FontFile { get; set; }
 
+        /// <summary>
+        /// 主窗体毛玻璃（Windows 10 1803+ 的亚克力）：true = 深色系主题下让窗口底色透出背后被模糊的桌面/窗口。
+        /// 默认 false（纯色）。浅色系主题、远程桌面、老系统或调用失败时自动保持纯色。
+        /// </summary>
+        [JsonProperty("acrylic")]
+        public bool Acrylic { get; set; }
+
         /// <summary>调色板覆盖（可全部留空）。</summary>
         [JsonProperty("palette")]
         public PaletteOverrides? Palette { get; set; }

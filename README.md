@@ -153,6 +153,7 @@
   "fontScale": 100,         // 60~200，global 字号（科目区 + 底部按钮一起缩放）
   "fontFamily": "",         // 可选：已安装的字体名（留空 = 微软雅黑 UI）
   "fontFile": "",           // 可选：字体文件（未安装的字体用这个），相对本文件或 exe 目录
+  "acrylic": false,         // 可选：主窗体毛玻璃（亚克力）；仅深色系主题生效（Win10 1803+）
   "palette": {
     "light":  { },          // 覆盖内置浅色的任意键（颜色写成 "#RRGGBB" 或色名）
     "dark":   { },          // 覆盖内置深色的任意键
@@ -185,6 +186,10 @@
 - **写坏了的 settings.json 不会让整份设置失效**：单个字段类型写错（例如把 `palette.custom` 写成了字符串）
   只跳过那一项，其余设置照常生效（日志里有提示）；语法坏到读不出来的文件会提示读取失败，
   但**不会**把界面重置成默认值，也**不会**改写文件。
+- **亚克力毛玻璃**（`"acrylic": true`，或设置窗口里的「主窗体毛玻璃效果（亚克力）」）：
+  主窗体的页面底色、科目卡片与底栏会透出背后被模糊的桌面 / 窗口。**只对深色系主题生效**
+  （浅色主题会自动当成关闭，日志里有一行说明）；需要 Windows 10 1803 及以上，
+  远程桌面会话或旧系统上会自动退回纯色界面，不影响使用。
 
 ### 单实例（同一份配置只开一个窗口）
 
@@ -224,7 +229,7 @@
 ├─ FtpJumperLite.sln              # 解决方案（可整体拷贝本文件夹后独立编译）
 ├─ Directory.Build.props          # 编译约定（TreatWarningsAsErrors、nullable 等）
 ├─ subjects.json                  # 配置示例（随 exe 同目录，明文）
-├─ settings.json                  # 外观/启动位置 的默认占位（主题、字号、字体、调色板、window）
+├─ settings.json                  # 外观/启动位置 的默认占位（主题、字号、字体、毛玻璃、调色板、window）
 ├─ LICENSE.txt                    # 许可协议（CC BY-NC-SA 4.0，含署名栏）
 ├─ THIRD-PARTY-NOTICES.txt        # 第三方组件声明（Newtonsoft.Json 等）
 ├─ build.ps1                      # 一键 restore + build + test + selfcheck
@@ -325,9 +330,9 @@ RE-FTPJumperLite.exe --url [科目id或名称] [--show-password] [--open] [--cfg
 启动后按屏幕提示把示例科目粘进 `subjects.json`（`host` 填 `127.0.0.1`，端口与之一致），
 回程序点「刷新配置」，再单击该科目即可验证「拼网址 → 交给系统 → 浏览远端」。
 
-### 测试覆盖（123 项全绿）
+### 测试覆盖（136 项全绿）
 
-（`*.cs` 里 `[Fact]/[Theory]` 共 96 个；`Theory` 展开后为 123 个用例。用仓库内的 `TestRun.exe` 实测计数。）
+（`*.cs` 里 `[Fact]/[Theory]` 共 101 个（91 Fact + 10 Theory）；`Theory` 展开后为 136 个用例。）
 
 - **网址拼装**（`FtpUrlBuilderTests`）：默认端口省略、非默认端口、中文/空格路径、`..`/冗余斜杠归一化、
   特殊字符与中文密码转义、IPv6 方括号（含已带括号/括号不匹配）、`prompt` 模式不带凭据、匿名账号、
@@ -347,6 +352,8 @@ RE-FTPJumperLite.exe --url [科目id或名称] [--show-password] [--open] [--cfg
   强调色保留色相、正文对比度 ≥ 4.5:1）、主题模式选择（system/light/dark/custom）、`settings.json` 往返与坏值收敛、
   **坏 palette 只跳过该字段**、**语法坏掉的文件仍报错**、`subjects.json` 外观字段写错时「置空但不影响加载」、
   深色自定义未写的键取深色默认值。
+- **亚克力毛玻璃**（`AcrylicTests`）：`0xAABBGGRR` 颜色打包、`acrylic` 默认 false 且 `settings.json` 往返、
+  无效窗口句柄被拒绝、`GlassBackdrop` 切换列表底色并跟随调色板。
 - **界面字体**（`UiFontTests`）：私有字体加载/回退、相对路径解析、settings 往返、主窗体应用字体与热重载、
   两个小窗口的标签随字体长高不裁字、行距按实际标签高度、自定义字体下的控件宽度、
   `ValidateFontFile`（真实字体/.ttc 放行、垃圾/截断拒绝）、字体选择器（只列字体、确定按钮可用状态）、

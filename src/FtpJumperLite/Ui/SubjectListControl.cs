@@ -95,6 +95,11 @@ namespace FtpJumperLite.Ui
         private int _currentIndex = -1;
         private bool _draggingThumb;
         private int _dragOffsetY;
+        private bool _glassBackdrop;
+
+        /// <summary>毛玻璃模式下卡片底色的不透明度（0..255）；越高越实，越低越透。</summary>
+        private const int GlassCardAlpha = 235;
+
         private Rectangle _scrollTrack;
         private Rectangle _scrollThumb;
 
@@ -106,7 +111,8 @@ namespace FtpJumperLite.Ui
                 | ControlStyles.AllPaintingInWmPaint
                 | ControlStyles.OptimizedDoubleBuffer
                 | ControlStyles.ResizeRedraw
-                | ControlStyles.Selectable,
+                | ControlStyles.Selectable
+                | ControlStyles.SupportsTransparentBackColor,
                 true);
 
             TabStop = true;
@@ -158,8 +164,28 @@ namespace FtpJumperLite.Ui
             set
             {
                 _palette = value ?? UiPalette.Light();
-                BackColor = _palette.FormBack;
+                BackColor = _glassBackdrop ? Color.Transparent : _palette.FormBack;
                 ForeColor = _palette.TitleText;
+                Invalidate();
+            }
+        }
+
+        /// <summary>
+        /// 主窗体启用亚克力毛玻璃时为 true：控件不画自己的底色（BackColor = Transparent），
+        /// 让窗口背景里的毛玻璃透出来。普通模式（false）仍然是纯色底。
+        /// </summary>
+        public bool GlassBackdrop
+        {
+            get => _glassBackdrop;
+            set
+            {
+                if (_glassBackdrop == value)
+                {
+                    return;
+                }
+
+                _glassBackdrop = value;
+                BackColor = _glassBackdrop ? Color.Transparent : _palette.FormBack;
                 Invalidate();
             }
         }
@@ -409,7 +435,10 @@ namespace FtpJumperLite.Ui
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.Clear(_palette.FormBack);
+            if (!_glassBackdrop)
+            {
+                g.Clear(_palette.FormBack);
+            }
 
             if (_subjects.Count == 0)
             {
@@ -472,6 +501,12 @@ namespace FtpJumperLite.Ui
             {
                 subjectColor = parsed;
                 fill = ColorText.Blend(fill, parsed, pressed ? 0.20 : hover ? 0.16 : 0.10);
+            }
+
+            // 毛玻璃模式：卡片也带一点透明度，让背后的模糊底色微微透出来（普通模式仍是不透明实色）。
+            if (_glassBackdrop)
+            {
+                fill = Color.FromArgb(GlassCardAlpha, fill);
             }
 
             using (var path = RoundedRect(card, _corner))

@@ -24,6 +24,7 @@ namespace FtpJumperLite.Ui
         private readonly NumericUpDown _windowX;
         private readonly NumericUpDown _windowY;
         private readonly CheckBox _rememberSize;
+        private readonly CheckBox _acrylic;
         private readonly NumericUpDown _fontScale;
         private readonly UiSettings _original;
         private readonly UiPalette _palette;
@@ -144,6 +145,35 @@ namespace FtpJumperLite.Ui
             };
             Controls.Add(_rememberSize);
             y = _rememberSize.Bottom + S(14);
+
+            // 主窗体毛玻璃（亚克力）：只影响主窗体，对话框保持纯色。
+            _acrylic = new CheckBox
+            {
+                Text = "主窗体毛玻璃效果（亚克力）",
+                Left = S(24),
+                Top = y,
+                AutoSize = true,
+                MaximumSize = new Size(S(326), 0),
+                ForeColor = palette.TitleText,
+                BackColor = palette.FormBack,
+                Checked = _original.Acrylic
+            };
+            Controls.Add(_acrylic);
+            y = _acrylic.Bottom + S(4);
+
+            var acrylicHint = new Label
+            {
+                Left = S(40),
+                Top = y,
+                AutoSize = true,
+                MaximumSize = new Size(S(310), 0),
+                ForeColor = palette.SubText,
+                BackColor = palette.FormBack,
+                Text = "让主窗体底色透出背后被模糊的桌面 / 窗口。仅深色系主题生效；"
+                       + "Windows 10 1803 及以上可用，远程桌面或老系统自动退回纯色。"
+            };
+            Controls.Add(acrylicHint);
+            y = acrylicHint.Bottom + S(14);
 
             // 界面字体：默认是微软雅黑 UI；可以选一个未安装的 .ttf/.otf 文件（随程序分发即可）。
             Controls.Add(MakeLabel("界面字体（可选未安装的字体文件）", y));
@@ -294,6 +324,7 @@ namespace FtpJumperLite.Ui
                     FontScale = (int)_fontScale.Value,
                     FontFamily = _pendingFontFamily,
                     FontFile = _pendingFontFile,
+                    Acrylic = _acrylic.Checked,
                     Palette = _original.Palette,
                     Window = new WindowOptions
                     {

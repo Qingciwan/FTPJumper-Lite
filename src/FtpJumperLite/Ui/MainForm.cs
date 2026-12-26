@@ -103,6 +103,8 @@ namespace FtpJumperLite.Ui
         private UiFontSet _fonts = UiFontSet.Default;
         private List<Subject> _subjects = new List<Subject>();
         private float _dpiScale = 1F;
+        private bool _acrylicActive;
+        private string? _lastBackdropNote;
 
         /// <summary>同一网址在这个窗口期内重复触发只打开一次（双击 / 连点 / 按住回车）。</summary>
         internal const int DuplicateLaunchWindowMs = 1000;
@@ -285,6 +287,7 @@ namespace FtpJumperLite.Ui
 
             // 字段全部就绪：从这里开始才允许按真实 DPI 重新缩放（见 TryApplyDpiScaling）。
             _layoutReady = true;
+            ApplyBackdrop();
             HookSettingsWatcher();
         }
 
@@ -557,9 +560,11 @@ namespace FtpJumperLite.Ui
             Palette = ResolvePalette(out _isDark);
             ApplyFontScale();
             ApplyTitleBarTheme();
+            ApplyBackdrop();
             AppLogger.Info("设置已生效：theme=" + _settings.Theme + " fontScale=" + _settings.FontScale
                            + " font=" + _fonts.DisplayName
-                           + " → " + (_isDark ? "深色" : "浅色"));
+                           + " → " + (_isDark ? "深色" : "浅色")
+                           + " acrylic=" + (_settings.Acrylic ? "开" : "关"));
         }
 
         /// <summary>字号缩放：科目区（含行高拟合）与底部按钮一起缩放，底栏高度同步变高，避免文字被裁。</summary>
@@ -688,6 +693,70 @@ namespace FtpJumperLite.Ui
         [System.Runtime.InteropServices.DllImport("dwmapi.dll", PreserveSig = true)]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
+        /// <summary>
+        /// 主窗体毛玻璃（Win10 1803+ 的亚克力）：settings.json 的 "acrylic": true 且当前解析到深色系主题时启用。
+        /// 浅色系主题不启用（实测 Win10 的亚克力在浅底上会把整窗洗成白色，文字看不清）；
+        /// 远程桌面 / 老系统 / 调用失败时同样保持纯色，原因写一次日志。
+        /// 每次按当前 settings + 调色板重新套用：换主题时 tint 要跟着换。
+        /// </summary>
+        private void ApplyBackdrop()
+        {
+            if (!IsHandleCreated || IsDisposed)
+            {
+                return;
+            }
+
+            string? note = null;
+            if (_settings.Acrylic)
+            {
+                if (!_isDark)
+                {
+                    note = "浅色系主题下不启用（Win10 的浅色亚克力会让整窗发白）";
+                }
+                else
+                {
+                    note = AcrylicBackdrop.UnavailableReason();
+                    if (note == null)
+                    {
+                        if (AcrylicBackdrop.TryApply(Handle, _palette.FormBack, 0xFF))
+                        {
+                            _acrylicActive = true;
+                            _lastBackdropNote = null;
+                            if (_subjectList != null)
+                            {
+                                _subjectList.GlassBackdrop = true;
+                            }
+
+                            AppLogger.Info("主窗体亚克力已启用：tint=#" + _palette.FormBack.R.ToString("X2")
+                                           + _palette.FormBack.G.ToString("X2") + _palette.FormBack.B.ToString("X2"));
+                            return;
+                        }
+
+                        note = "SetWindowCompositionAttribute 调用失败";
+                    }
+                }
+            }
+
+            if (_acrylicActive)
+            {
+                AcrylicBackdrop.Disable(Handle);
+                if (_subjectList != null)
+                {
+                    _subjectList.GlassBackdrop = false;
+                }
+
+                AppLogger.Info("主窗体亚克力已关闭，恢复纯色。");
+            }
+
+            _acrylicActive = false;
+            if (note != null && note != _lastBackdropNote)
+            {
+                AppLogger.Warn("主窗体亚克力未启用：" + note);
+            }
+
+            _lastBackdropNote = note;
+        }
+
         /// <summary>监视 settings.json：外部编辑保存后自动重新加载（连发事件用计时器合并）。</summary>
         private void HookSettingsWatcher()
         {
@@ -741,6 +810,7 @@ namespace FtpJumperLite.Ui
 
             const int WmSettingChange = 0x001A;
             const int WmThemeChanged = 0x031A;
+            const int WmDwmCompositionChanged = 0x031E;
             if ((m.Msg == WmSettingChange || m.Msg == WmThemeChanged) && _layoutReady)
             {
                 // 系统深浅色变了：只有"跟随系统"的模式需要立刻重涂（强制浅/深时保持用户的选择）。
@@ -749,6 +819,12 @@ namespace FtpJumperLite.Ui
                 {
                     ApplySettings();
                 }
+            }
+
+            if (m.Msg == WmDwmCompositionChanged && _layoutReady)
+            {
+                // DWM 合成被打开/关闭（远程桌面、切换显示模式）：重新确认亚克力还用不用得上。
+                ApplyBackdrop();
             }
         }
 
@@ -886,6 +962,10 @@ namespace FtpJumperLite.Ui
             base.OnHandleCreated(e);
             TryApplyDpiScaling();
             ApplyTitleBarTheme();
+            if (_layoutReady)
+            {
+                ApplyBackdrop();
+            }
         }
 
         protected override void OnLoad(EventArgs e)
