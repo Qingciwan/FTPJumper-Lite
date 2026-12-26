@@ -709,7 +709,7 @@ namespace FtpJumperLite.Tests
             var info = System.Diagnostics.FileVersionInfo.GetVersionInfo(exe);
 
             Assert.Equal("0.1.2.0", info.FileVersion);
-            Assert.Equal("0.1.2-rc2", info.ProductVersion);
+            Assert.Equal("0.1.2-rc3", info.ProductVersion);
             Assert.Contains("RE-FTPJumper Lite", info.ProductName);
             Assert.Contains("RE-FTPJumper Lite", info.FileDescription);
         }
