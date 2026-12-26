@@ -155,9 +155,9 @@
   "fontFile": "",           // 可选：字体文件（未安装的字体用这个），相对本文件或 exe 目录
   "acrylic": false,         // 可选：主窗体毛玻璃（亚克力）；仅深色系主题生效（Win10 1803+）
   "palette": {
-    "light":  { },          // 覆盖内置浅色的任意键（颜色写成 "#RRGGBB" 或色名）
-    "dark":   { },          // 覆盖内置深色的任意键
-    "custom": { }           // 自定义主题：只写一侧，另一侧自动推导
+    "light":  { },          // 跟随系统 / 浅色时生效：覆盖内置浅色（颜色写成 "#RRGGBB" 或色名）
+    "dark":   { },          // 跟随系统 / 深色时生效：覆盖内置深色
+    "custom": { }           // 只属于「自定义调色板」模式（theme=custom），浅色/深色/跟随系统不读它
   },
   "window": {
     "placement": "center",  // center 主屏居中（默认）| remember 记住上次位置 | manual 用 x/y
@@ -172,9 +172,13 @@
   `titleText`、`subText`、`accent`、`scrollThumb`、`scrollThumbHover`、`hintText`。
 - **颜色写法**：`"#0078D4"`、`"#ABC"`（等价 `"#AABBCC"`），或中文/英文色名
   （红/橙/黄/绿/青/蓝/紫/粉/棕/灰、red/orange/…）。写错不会让程序打不开，只会在日志里留一行提示。
+- **三套调色板各管各的模式**：`light` / `dark` 是对内置浅色 / 深色主题的局部覆盖（`system` 按系统深浅选其中一侧）；
+  `custom` 只在设置窗口选了「自定义调色板（写在 palette.custom）」（即 `theme` 为 `custom`）时生效。
+  选了浅色 / 深色 / 跟随系统后，`settings.json` 里即使还留着 `palette.custom` 也会被忽略，
+  不会再拿它改主窗体背景或卡片颜色。
 - **`custom` 只写一侧即可**：程序按“卡片底色是深还是浅”判断你写的是哪一侧，
   另一侧按语义角色推导（保留色相、换明度区间），并对正文做 ≥ 4.5:1 的对比度兜底。
-  所以自定义主题同样能用「浅色 / 深色」切换。
+  自定义调色板模式下仍跟随系统深浅色选用推导出的对应一侧。
 - **深色覆盖范围**：主窗体、科目卡片、自绘滚动条、底栏按钮、状态栏，以及标题栏
   （`DwmSetWindowAttribute`，Win10 2004+/Win11；老系统自动跳过）。
   消息弹窗与 tooltip 仍是系统外观。
@@ -330,9 +334,9 @@ RE-FTPJumperLite.exe --url [科目id或名称] [--show-password] [--open] [--cfg
 启动后按屏幕提示把示例科目粘进 `subjects.json`（`host` 填 `127.0.0.1`，端口与之一致），
 回程序点「刷新配置」，再单击该科目即可验证「拼网址 → 交给系统 → 浏览远端」。
 
-### 测试覆盖（136 项全绿）
+### 测试覆盖（139 项全绿）
 
-（`*.cs` 里 `[Fact]/[Theory]` 共 101 个（91 Fact + 10 Theory）；`Theory` 展开后为 136 个用例。）
+（`*.cs` 里 `[Fact]/[Theory]` 共 104 个（94 Fact + 10 Theory）；`Theory` 展开后为 139 个用例。）
 
 - **网址拼装**（`FtpUrlBuilderTests`）：默认端口省略、非默认端口、中文/空格路径、`..`/冗余斜杠归一化、
   特殊字符与中文密码转义、IPv6 方括号（含已带括号/括号不匹配）、`prompt` 模式不带凭据、匿名账号、
@@ -351,7 +355,8 @@ RE-FTPJumperLite.exe --url [科目id或名称] [--show-password] [--open] [--cfg
 - **个性化**（`ThemeTests`）：颜色/纹理写法规范化与拒绝规则、主题推导（浅→深/深→浅都在各自明度区间、
   强调色保留色相、正文对比度 ≥ 4.5:1）、主题模式选择（system/light/dark/custom）、`settings.json` 往返与坏值收敛、
   **坏 palette 只跳过该字段**、**语法坏掉的文件仍报错**、`subjects.json` 外观字段写错时「置空但不影响加载」、
-  深色自定义未写的键取深色默认值。
+  深色自定义未写的键取深色默认值、**`palette.custom` 只在 `theme: "custom"` 时生效**（`light`/`dark`/`system`
+  只叠加同侧的 `palette.light`/`palette.dark`）、算出来的 `IsEmpty` 不会被写回 `settings.json`。
 - **亚克力毛玻璃**（`AcrylicTests`）：`0xAABBGGRR` 颜色打包、`acrylic` 默认 false 且 `settings.json` 往返、
   无效窗口句柄被拒绝、`GlassBackdrop` 切换列表底色并跟随调色板。
 - **界面字体**（`UiFontTests`）：私有字体加载/回退、相对路径解析、settings 往返、主窗体应用字体与热重载、

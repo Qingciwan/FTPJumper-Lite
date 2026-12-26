@@ -25,7 +25,9 @@ namespace FtpJumperLite.Ui
 
     /// <summary>
     /// 主题解析：settings.json + 系统深浅色 → 具体调色板。
-    /// 语义：主题模式只决定"用哪一侧"，颜色永远以调色板为准（自定义主题存在时优先）。
+    /// 语义：主题模式决定用哪套调色板——system / light / dark 用内置浅/深 + palette.light / palette.dark 的覆盖；
+    /// palette.custom 只在 theme = custom（设置窗口的「自定义调色板」）时生效。
+    /// 浅色 / 深色模式下即使 settings.json 里留着 palette.custom，也不会用它去改界面颜色。
     /// </summary>
     public static class ThemeResolver
     {
@@ -65,8 +67,10 @@ namespace FtpJumperLite.Ui
                 Apply(light, overrides.Light, ref note);
                 Apply(dark, overrides.Dark, ref note);
 
-                // 自定义主题：写一侧，另一侧按语义角色推导（这就是"自定义主题允许浅深互转"）。
-                if (overrides.Custom != null && !overrides.Custom.IsEmpty)
+                // 自定义调色板只在「自定义调色板」模式下生效：选了浅色 / 深色 / 跟随系统时，
+                // 即使 settings.json 里留着 palette.custom（以前编辑过），也不能拿它去改主窗体背景——
+                // 否则表现就是「深色模式的主窗体底色变成了自定义调色板里的颜色」。
+                if (IsCustomMode(settings) && overrides.Custom != null && !overrides.Custom.IsEmpty)
                 {
                     // 关键：先判断这套自定义颜色是"浅色系"还是"深色系"，再挑对应的内置调色板打底。
                     // 一律用浅色打底的话，深色自定义只写几个键时，剩下的键会混进浅色默认值
@@ -90,6 +94,12 @@ namespace FtpJumperLite.Ui
             }
 
             return new ThemeSet(light, dark, note.Length == 0 ? null : note);
+        }
+
+        /// <summary>当前主题模式是否是「自定义调色板」（theme = custom，大小写/空白不敏感）。</summary>
+        private static bool IsCustomMode(UiSettings? settings)
+        {
+            return string.Equals((settings?.Theme ?? string.Empty).Trim(), "custom", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>按模式与系统深浅色选一侧。</summary>

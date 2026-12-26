@@ -200,7 +200,86 @@ namespace FtpJumperLite.Tests
             Assert.Equal(UiPalette.Light().CardBack.ToArgb(), light.CardBack.ToArgb());
         }
 
+        [Fact]
+        public void ThemeResolver_DarkMode_IgnoresCustomPalette()
+        {
+            // 现场：settings.json 里留着 palette.custom（formBack=#AABBCC），后来在设置窗口里选了「深色」，
+            // 主窗体背景却仍被 palette.custom 改成了 #AABBCC。palette.custom 只属于 theme=custom。
+            var settings = UiSettings.CreateDefault();
+            settings.Theme = "dark";
+            settings.Palette = new PaletteOverrides
+            {
+                Custom = new ThemeColors { FormBack = "#AABBCC" }
+            };
+
+            var palette = ThemeResolver.Resolve(settings, false, out var isDark, out var note);
+
+            Assert.True(isDark);
+            Assert.Null(note);
+            Assert.Equal(UiPalette.Dark().FormBack.ToArgb(), palette.FormBack.ToArgb());
+            Assert.Equal(UiPalette.Dark().CardBack.ToArgb(), palette.CardBack.ToArgb());
+            Assert.Equal(UiPalette.Dark().TitleText.ToArgb(), palette.TitleText.ToArgb());
+            Assert.NotEqual(Color.FromArgb(0xAA, 0xBB, 0xCC).ToArgb(), palette.FormBack.ToArgb());
+        }
+
+        [Fact]
+        public void ThemeResolver_OtherModes_IgnoreCustomPalette_ButKeepPerSideOverrides()
+        {
+            var settings = UiSettings.CreateDefault();
+            settings.Palette = new PaletteOverrides
+            {
+                Light = new ThemeColors { Accent = "#123456" },
+                Dark = new ThemeColors { Accent = "#654321" },
+                Custom = new ThemeColors { FormBack = "#AABBCC", Accent = "#ABCDEF" }
+            };
+
+            settings.Theme = "light";
+            var light = ThemeResolver.Resolve(settings, true, out var lightIsDark, out _);
+            Assert.False(lightIsDark);
+            Assert.Equal("#123456", ColorText.ToText(light.Accent));
+            Assert.Equal(UiPalette.Light().FormBack.ToArgb(), light.FormBack.ToArgb());
+            Assert.Equal(UiPalette.Light().CardBack.ToArgb(), light.CardBack.ToArgb());
+
+            settings.Theme = "system";
+            var systemLight = ThemeResolver.Resolve(settings, false, out var systemIsDark, out _);
+            Assert.False(systemIsDark);
+            Assert.Equal(UiPalette.Light().FormBack.ToArgb(), systemLight.FormBack.ToArgb());
+            Assert.Equal("#123456", ColorText.ToText(systemLight.Accent));
+
+            var systemDark = ThemeResolver.Resolve(settings, true, out var systemDarkIsDark, out _);
+            Assert.True(systemDarkIsDark);
+            Assert.Equal(UiPalette.Dark().FormBack.ToArgb(), systemDark.FormBack.ToArgb());
+            Assert.Equal("#654321", ColorText.ToText(systemDark.Accent));
+
+            settings.Theme = "dark";
+            var dark = ThemeResolver.Resolve(settings, false, out var darkIsDark, out _);
+            Assert.True(darkIsDark);
+            Assert.Equal(UiPalette.Dark().FormBack.ToArgb(), dark.FormBack.ToArgb());
+            Assert.Equal("#654321", ColorText.ToText(dark.Accent));
+        }
+
         // ---------- settings.json 往返 ----------
+
+        [Fact]
+        public void SettingsStore_DoesNotWriteComputedIsEmptyField()
+        {
+            // 以前保存后 settings.json 里会出现 "IsEmpty": false —— 那是只读的计算属性，被一起序列化了。
+            var path = Path.Combine(_dir, "settings-save.json");
+            var store = new SettingsStore(path);
+            var settings = new UiSettings
+            {
+                Theme = "dark",
+                Palette = new PaletteOverrides { Custom = new ThemeColors { FormBack = "#AABBCC" } }
+            };
+
+            Assert.True(store.TrySave(settings, out var error), error);
+            var text = File.ReadAllText(path);
+
+            Assert.DoesNotContain("IsEmpty", text);
+            Assert.Contains("\"formBack\"", text);
+            Assert.True(store.TryLoad(out var loaded, out _));
+            Assert.Equal("#AABBCC", loaded.Palette?.Custom?.FormBack);
+        }
 
         [Fact]
         public void SettingsStore_MissingFile_UsesDefaults()

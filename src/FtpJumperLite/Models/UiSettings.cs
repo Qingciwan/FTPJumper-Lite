@@ -186,7 +186,10 @@ namespace FtpJumperLite.Models
         }
     }
 
-    /// <summary>调色板覆盖：内置浅/深各自可覆盖，custom 则给自定义主题的两侧（可只写一侧，另一侧自动推导）。</summary>
+    /// <summary>
+    /// 调色板覆盖：light / dark 分别覆盖内置的浅色 / 深色调色板（跟随系统、浅色、深色模式生效）；
+    /// custom 只属于「自定义调色板」模式（theme = custom），可只写一侧，另一侧自动推导。
+    /// </summary>
     public sealed class PaletteOverrides
     {
         [JsonProperty("light")]
@@ -195,7 +198,7 @@ namespace FtpJumperLite.Models
         [JsonProperty("dark")]
         public ThemeColors? Dark { get; set; }
 
-        /// <summary>自定义主题：可只写 light 或只写 dark，缺的一侧按语义角色推导。</summary>
+        /// <summary>自定义主题（仅 theme = custom 时生效）：可只写浅色或只写深色一侧，缺的一侧按语义角色推导。</summary>
         [JsonProperty("custom")]
         public ThemeColors? Custom { get; set; }
     }
@@ -239,6 +242,7 @@ namespace FtpJumperLite.Models
         public string? HintText { get; set; }
 
         /// <summary>是否一个键都没写。</summary>
+        [JsonIgnore]
         public bool IsEmpty =>
             FormBack == null && CardBack == null && CardBorder == null && CardHover == null
             && CardPressed == null && TitleText == null && SubText == null && Accent == null
